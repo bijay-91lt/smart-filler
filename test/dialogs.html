@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Smart Filler Dialog Test</title>
+  </head>
+  <body>
+    <main id="page">
+      <label for="behind">Name</label>
+      <input id="behind">
+      <input id="behind-file" type="file" aria-label="Photo">
+    </main>
+    <div id="aria" role="dialog" hidden>
+      <label for="aria-name">Name</label>
+      <input id="aria-name">
+    </div>
+    <dialog id="native">
+      <label for="native-name">Name</label>
+      <input id="native-name">
+    </dialog>
+    <script>
+      const mode = location.search.slice(1);
+      if (mode === 'native') document.getElementById('native').showModal();
+      else {
+        document.getElementById('aria').hidden = false;
+        if (mode === 'modal') document.getElementById('aria').setAttribute('aria-modal', 'true');
+        if (mode === 'hidden') document.getElementById('page').setAttribute('aria-hidden', 'true');
+      }
+      document.activeElement.blur();
+    </script>
+  </body>
+</html>

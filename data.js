@@ -27,6 +27,7 @@
       last,
       tag,
       email: `${first}.${last}${tag}@example.com`.toLowerCase(),
+      password: `Test@${digits(6)}`,
       company: `${last} ${locale.companySuffix}`,
     };
   };
@@ -64,7 +65,7 @@
     if (/priority/.test(hint)) return [1, 10];
     if (/attempts?|interval|frequency|retr(?:y|ies)/.test(hint)) return [1, 5];
     if (/\bage\b/.test(hint)) return [18, 60];
-    if (/\byear\b/.test(hint)) return [2000, 2026];
+    if (/\byear\b/.test(hint)) return [2000, new Date().getFullYear()];
     if (/revenue|budget/.test(hint)) return [100000, 1000000];
     if (/threshold/.test(hint)) return [10000, 100000];
     if (/deposit/.test(hint)) return [1000, 10000];
@@ -80,6 +81,64 @@
     else date.setDate(date.getDate() + rand(1, 14));
     const pad = (n) => String(n).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+
+  const DATE_PART = '(?:d{1,2}|m{1,3}|y{2,4})';
+  const DATE_FORMAT = `\\b${DATE_PART}\\s?[/. -]\\s?${DATE_PART}\\s?[/. -]\\s?${DATE_PART}\\b`;
+  const ONLY_DATE_FORMAT = new RegExp(`^${DATE_FORMAT}(?:\\s*(?:-|–|—|to|~)\\s*${DATE_FORMAT})?$`, 'i');
+
+  SF.isDateFormat = (text) => ONLY_DATE_FORMAT.test(String(text || '').trim());
+  SF.isDateRangeFormat = (text) =>
+    SF.isDateFormat(text) && String(text).match(new RegExp(DATE_FORMAT, 'gi')).length === 2;
+
+  SF.formatDates = (format, isoDates) => {
+    let index = 0;
+    return format.trim().replace(new RegExp(DATE_FORMAT, 'gi'), (single) => {
+      const [year, month, day] = isoDates[Math.min(index, isoDates.length - 1)].split('-');
+      index += 1;
+      return single.replace(/y+|m+|d+/gi, (part) => {
+        const kind = part[0].toLowerCase();
+        if (kind === 'y') return part.length > 2 ? year : year.slice(-2);
+        if (kind === 'd') return part.length > 1 ? day : String(Number(day));
+        if (part.length < 3) return part.length > 1 ? month : String(Number(month));
+        return new Date(`${year}-${month}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
+      });
+    });
+  };
+
+  SF.weekOf = (isoDate) => {
+    const day = new Date(`${isoDate}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7));
+    const yearStart = Date.UTC(day.getUTCFullYear(), 0, 1);
+    const week = Math.ceil(((day - yearStart) / 86400000 + 1) / 7);
+    return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+  };
+
+  const localeNames = (hint) => {
+    const locale = SF.locale();
+    if (/currency/.test(hint)) return [locale.currency];
+    if (/\bcountr(?:y|ies)\b/.test(hint)) return [locale.country, locale.countryCode, SF.dialCodeFor(locale.countryCode)];
+    if (/\bstates?\b|province|region/.test(hint)) return [locale.state];
+    if (/\bcity\b|\btown\b|district/.test(hint)) return [locale.city];
+    return [];
+  };
+
+  SF.localeOption = (options, hint, read) => {
+    const names = localeNames(hint).map((name) => name.toLowerCase());
+    const score = (option) => {
+      const { label, value } = read(option);
+      const texts = [label, value].map((text) => String(text || '').trim().toLowerCase());
+      if (names.some((name) => texts.includes(name))) return 3;
+      const words = ` ${texts[0].replace(/[^\p{L}\p{N}+]+/gu, ' ')} `;
+      const longNames = names.filter((name) => name.length > 2);
+      if (longNames.some((name) => words.startsWith(` ${name} `))) return 2;
+      return longNames.some((name) => words.includes(` ${name} `)) ? 1 : 0;
+    };
+    const ranked = options
+      .map((option) => ({ option, score: score(option), length: read(option).label.trim().length }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.length - b.length);
+    return ranked[0]?.option;
   };
 
   const codeFor = (hint) => {
@@ -119,7 +178,7 @@
     'bday-day': () => SF.dateFor('birth').slice(8, 10),
     'bday-month': () => SF.dateFor('birth').slice(5, 7),
     'bday-year': () => SF.dateFor('birth').slice(0, 4),
-    'new-password': () => `Test@${digits(6)}`,
+    'new-password': (el, who) => who.password,
     'current-password': () => `Test@${digits(6)}`,
     'one-time-code': (el) => digits(el.maxLength > 0 && el.maxLength < 10 ? el.maxLength : 6),
     'cc-name': (el, who) => `${who.first} ${who.last}`,
@@ -148,7 +207,8 @@
     const locale = SF.locale();
     const type = el.type;
     if (type === 'email' || /e ?mail/.test(hint)) return who.email;
-    if (type === 'password' || /password|passcode/.test(hint)) return `Test@${digits(6)}`;
+    if (type === 'password' || /password|passcode/.test(hint))
+      return /current|\bold\b|existing/.test(hint) ? `Test@${digits(6)}` : who.password;
     if (/card ?number/.test(hint)) return '4242424242424242';
     if (/\bcvc\b|\bcvv\b|security code/.test(hint)) return '123';
     if (/card.*expir|expir.*(?:mm|month)/.test(hint)) return '12/30';
@@ -161,7 +221,7 @@
     if (type === 'datetime-local') return `${SF.dateFor(hint)}T10:30`;
     if (type === 'date' || /\bdate\b|\bdob\b/.test(hint)) return SF.dateFor(hint);
     if (type === 'month') return SF.dateFor(hint).slice(0, 7);
-    if (type === 'week') return '2027-W05';
+    if (type === 'week') return SF.weekOf(SF.dateFor(hint));
     if (type === 'time' || /\btime\b|hh:mm/.test(hint)) return `${String(rand(9, 17)).padStart(2, '0')}:30`;
     if (type === 'color' || /colou?r|hex/.test(hint)) return '#3bb24a';
     if (/otp|verification|\bpin\b/.test(hint)) return digits(el.maxLength > 0 && el.maxLength < 10 ? el.maxLength : 6);
@@ -217,10 +277,12 @@
     return (Math.round(value * 100) / 100).toFixed(2);
   };
 
-  SF.passwordFor = (rules = {}) => {
-    const p = rules.password || {};
-    if (p.alnum) return `Test${digits(6)}`;
-    return `Test@${digits(6)}`;
+  SF.passwordFor = (rules, who) => {
+    if (rules.password.fresh) who.password = `Test@${digits(6)}`;
+    if (rules.password.alnum) who.password = who.password.replace(/[^a-z0-9]/gi, '');
+    const missing = (rules.minLength || 0) - who.password.length;
+    if (missing > 0) who.password += digits(missing);
+    return who.password;
   };
 
   SF.conformText = (value, rules, who) => {
@@ -231,7 +293,7 @@
     if (rules.ip) text = `192.168.1.${rand(2, 254)}`;
     if (rules.currencyCode) text = SF.locale().currency;
     if (rules.time) text = `${String(rand(9, 17)).padStart(2, '0')}:30`;
-    if (rules.password) text = SF.passwordFor(rules);
+    if (rules.password) text = SF.passwordFor(rules, who);
     if (rules.digits) text = digits(rand(rules.digits.min, rules.digits.max));
     if (rules.noSpaces) text = text.replace(/\s+/g, '');
     if (rules.pattern && !new RegExp(`^(?:${rules.pattern})$`).test(text)) {

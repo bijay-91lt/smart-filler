@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Smart Filler Date Test</title>
+    <style>
+      .field { position: relative; margin: 8px; }
+      .popup { position: absolute; z-index: 10; display: flex; background: #fff; border: 1px solid #ccc; }
+      .grid { display: grid; grid-template-columns: repeat(7, 32px); }
+      .day { display: flex; flex-direction: column; font-size: 10px; }
+      .muted { color: #bbb; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <form id="dates"></form>
+      <form id="typed">
+        <input id="typed-single" aria-label="Starts" placeholder="DD/MM/YYYY">
+        <input id="typed-range" aria-label="Period" placeholder="dd/mm/yy - dd/mm/yy">
+        <input id="typed-iso" aria-label="From" inputmode="numeric" placeholder="YYYY-MM-DD">
+      </form>
+    </main>
+    <script>
+      const pad = (value) => String(value).padStart(2, '0');
+      const iso = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      const node = (tag, props = {}, ...children) => {
+        const el = Object.assign(document.createElement(tag), props);
+        el.append(...children);
+        return el;
+      };
+      window.pickers = [];
+
+      const createPicker = (name, options) => {
+        const { trigger: kind, range = true, cell = 'button', portal, apply = true, months = 2, ignoreDays, ignoreInputs, preset, mouse } = options;
+        const format = range ? 'dd/mm/yy - dd/mm/yy' : 'dd/mm/yy';
+        const state = { applied: [], open: false, range, picked: [], shift: 0 };
+        const host = node('div', { className: 'field' });
+        host.append(node('label', { textContent: `${name} validity *` }));
+        const text = node('span', { textContent: format });
+        const trigger =
+          kind === 'input'
+            ? node('input', { placeholder: format, readOnly: true })
+            : node(kind, { type: 'button' }, node('i'), text);
+        host.append(trigger);
+        document.getElementById('dates').append(host);
+        let popup = null;
+        const close = () => {
+          popup?.remove();
+          popup = null;
+          state.open = false;
+        };
+        const commit = () => {
+          state.applied = [...state.picked];
+          const label = state.applied.join(' - ');
+          if (kind === 'input') trigger.value = label;
+          else text.textContent = label;
+          close();
+        };
+        const pick = (date) => {
+          if (ignoreDays) return;
+          state.picked = range && state.picked.length === 1 ? [...state.picked, date].sort() : [date];
+          if (!apply && state.picked.length === (range ? 2 : 1)) commit();
+          else render();
+        };
+        const monthGrid = (offset) => {
+          const now = new Date();
+          const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+          const grid = node('div', { className: 'grid' });
+          for (let index = 0; index < 42; index += 1) {
+            const date = new Date(start.getFullYear(), start.getMonth(), 1 - start.getDay() + index);
+            const outside = date.getMonth() !== start.getMonth();
+            const day = node(
+              cell,
+              { className: `day ${outside ? 'muted' : ''}`, type: 'button' },
+              node('span', { textContent: date.getDate() }),
+              node('span', { textContent: ((date.getDate() + 14) % 30) + 1 }),
+            );
+            if (!outside) day.addEventListener('click', () => pick(iso(date)));
+            grid.append(day);
+          }
+          return grid;
+        };
+        const render = () => {
+          popup.replaceChildren();
+          const side = node('div');
+          if (range) {
+            const inputs = ['From', 'To'].map((label) => node('input', { placeholder: 'YYYY-MM-DD', ariaLabel: label }));
+            inputs.forEach((input, index) => {
+              input.value = state.picked[index] || '';
+              input.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter' || ignoreInputs) return;
+                state.picked[index] = input.value;
+                if (state.picked.length === 2) button.disabled = false;
+              });
+            });
+            side.append(...inputs);
+          }
+          if (preset) {
+            side.append(
+              node('div', {
+                textContent: 'Next 7 days',
+                onclick: () => {
+                  const end = new Date();
+                  end.setDate(end.getDate() + 7);
+                  state.picked = [iso(new Date()), iso(end)];
+                  render();
+                },
+              }),
+            );
+          }
+          const button = node('button', { type: 'button', textContent: 'Apply', onclick: commit });
+          button.disabled = state.picked.length !== (range ? 2 : 1);
+          popup.append(side);
+          for (let index = 0; index < months; index += 1) popup.append(monthGrid(state.shift + index));
+          const next = node('button', { type: 'button', ariaLabel: 'Next month', textContent: '>' });
+          next.addEventListener('click', () => {
+            state.shift += 1;
+            render();
+          });
+          popup.append(next);
+          if (apply) popup.append(node('button', { type: 'button', textContent: 'Cancel', onclick: close }), button);
+        };
+        trigger.addEventListener(mouse ? 'mousedown' : 'click', () => {
+          if (popup) {
+            close();
+            return;
+          }
+          popup = node('div', { className: 'popup' });
+          (portal ? document.body : host).append(popup);
+          state.open = true;
+          render();
+        });
+        state.read = () => (kind === 'input' ? trigger.value : text.textContent);
+        window.pickers.push({ name, state });
+        return trigger;
+      };
+
+      createPicker('trip', { trigger: 'input' });
+      createPicker('portal', { trigger: 'button', portal: true });
+      createPicker('plain', { trigger: 'div', cell: 'div' });
+      createPicker('instant', { trigger: 'button', apply: false, portal: true });
+      createPicker('single', { trigger: 'input', range: false, months: 1, apply: false });
+      createPicker('pressed', { trigger: 'button', mouse: true });
+      createPicker('manual', { trigger: 'div', ignoreDays: true });
+      createPicker('preset', { trigger: 'button', ignoreDays: true, ignoreInputs: true, preset: true });
+      createPicker('broken', { trigger: 'button', ignoreDays: true, ignoreInputs: true });
+    </script>
+  </body>
+</html>

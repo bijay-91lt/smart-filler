@@ -80,6 +80,7 @@
     if (/number|digit/.test(m)) rules.password.number = true;
     if (/special/.test(m)) rules.password.special = true;
     if (/only contain letters and numbers|alphanumeric/.test(m)) rules.password.alnum = true;
+    if (/\bdifferent\b|previously used|reused?\b/.test(m)) rules.password.fresh = true;
   };
 
   SF.parseError = (message) => {

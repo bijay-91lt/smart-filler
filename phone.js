@@ -7,6 +7,9 @@
   const NOT_PHONE = /card|\bcvc\b|\bcvv\b|\botp\b|verification|\bzip\b|postal|\bpin\b|expir|e ?mail|\bfax\b/;
   const COUNTRY_CODE_HINT = /(?:country|dial(?:l?ing)?|calling|isd) ?code|phone country/;
 
+  const INTERNATIONAL_HINT =
+    /\b(?:with|include|includes|including|incl) (?:the |your )?(?:country|dial(?:l?ing)?|calling|isd) ?code|\be ?164\b|international format/;
+
   const countriesByDialCode = new Map();
   for (const country of lib.getCountries()) {
     const dialCode = lib.getCountryCallingCode(country);
@@ -42,7 +45,9 @@
     return countryNames.find(([candidate]) => candidate === name)?.[1] || null;
   };
 
-  SF.isCountryCodeHint = (hint) => COUNTRY_CODE_HINT.test(hint);
+  SF.isInternationalHint = (hint) => INTERNATIONAL_HINT.test(hint);
+  SF.isCountryCodeHint = (hint) => COUNTRY_CODE_HINT.test(hint) && !INTERNATIONAL_HINT.test(hint);
+  SF.dialCodeFor = (country) => `+${lib.getCountryCallingCode(country)}`;
 
   SF.isPhoneField = (el, hint) => {
     if (el.tagName !== 'INPUT' || !['tel', 'text', 'number'].includes(el.type)) return false;
@@ -51,8 +56,9 @@
     const token = SF.autocompleteToken(el.autocomplete);
     if (token) return token === 'tel' || token === 'tel-national';
     if (NOT_PHONE.test(hint)) return false;
-    if (el.type === 'tel') return true;
-    return /phone|mobile|contact number|\btel\b|whatsapp number/.test(hint) && !COUNTRY_CODE_HINT.test(hint);
+    const asksForCode = SF.isCountryCodeHint(hint);
+    if (el.type === 'tel') return !asksForCode || /number/.test(hint);
+    return /phone|mobile|contact number|\btel\b|whatsapp number/.test(hint) && !asksForCode;
   };
 
   SF.isIsoCountry = (text) => Boolean(isoCountry(text));
@@ -66,6 +72,15 @@
     while (dialCode && !countriesByDialCode.has(dialCode)) dialCode = dialCode.slice(0, -1);
     if (!dialCode) return exact;
     return countriesByDialCode.get(dialCode).includes(exact) ? exact : mainCountries.get(dialCode);
+  };
+
+  SF.countryFromNumber = (text, preferred) => {
+    const number = String(text || '').trim();
+    if (!number.startsWith('+')) return null;
+    const start = number.replace(/\D/g, '');
+    const dialCode = [1, 2, 3].map((length) => start.slice(0, length)).find((code) => countriesByDialCode.has(code));
+    if (!dialCode) return null;
+    return countriesByDialCode.get(dialCode).includes(preferred) ? preferred : mainCountries.get(dialCode);
   };
 
   SF.isValidPhone = (value, country) => lib.isValidPhoneNumber(String(value), country);

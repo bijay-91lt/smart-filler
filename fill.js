@@ -3,7 +3,7 @@
   if (!SF || SF.running) return;
   SF.running = true;
 
-  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false };
+  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'all', keepPerson: false };
   let settings = { ...defaults, ...(SF.settings || {}) };
   if (globalThis.chrome?.storage?.sync) {
     try {
@@ -64,8 +64,28 @@
       return false;
     }
   })();
-  const scope = settings.fillWholePage ? document : focusedForm || (focusedFrameHasForm ? null : document);
-  const who = SF.newIdentity();
+  const modal = queryAll(document, 'dialog, [role="dialog"], [role="alertdialog"]')
+    .filter(
+      (dialog) =>
+        (dialog.matches(':modal') || dialog.getAttribute('aria-modal') === 'true') &&
+        dialog.getClientRects().length > 0 &&
+        !composedClosest(dialog, '[aria-hidden="true"], [inert]'),
+    )
+    .at(-1);
+  const inModal = (el) => {
+    for (let node = el; node; node = composedParent(node)) if (node === modal) return true;
+    return false;
+  };
+  const pageScope = modal || document;
+  const formScope = modal && !inModal(focusedForm) ? null : focusedForm;
+  const scope = settings.fillWholePage ? pageScope : formScope || (focusedFrameHasForm ? null : pageScope);
+  const who = { ...(SF.identity || SF.newIdentity()) };
+
+  const changes = new Map();
+  let lasting = 0;
+  const remember = (el, restore) => {
+    if (!changes.has(el)) changes.set(el, restore);
+  };
 
   const inReport = (el) => Boolean(composedClosest(el, `#${REPORT_ID}`));
 
@@ -73,7 +93,7 @@
     !el.disabled &&
     !el.readOnly &&
     el.getAttribute('aria-disabled') !== 'true' &&
-    el.getAttribute('aria-hidden') !== 'true' &&
+    !composedClosest(el, '[aria-hidden="true"], [inert]') &&
     el.getAttribute('contenteditable') !== 'false' &&
     !composedClosest(el, '[contenteditable="false"]') &&
     !composedClosest(el, '[role="toolbar"], [aria-label*="toolbar" i], .toolbar') &&
@@ -85,7 +105,7 @@
       .split(/\s+/)
       .map((id) => (id ? document.getElementById(id)?.textContent || '' : ''));
     const labels = Array.from(el.labels || [], (label) => label.textContent);
-    if (!labels.length && !labelledBy.join('').trim()) {
+    if (!labels.length && !labelledBy.join('').trim() && !el.getAttribute('aria-label')?.trim()) {
       let node = composedParent(el);
       for (let depth = 0; node && depth < 3; depth += 1, node = composedParent(node)) {
         const label = queryAll(node, 'label').find((candidate) => !candidate.contains(el));
@@ -200,7 +220,7 @@
       const listsCountries = options.filter((option) => SF.isIsoCountry(option.value)).length > options.length / 2;
       return SF.countryFromPicker(selected.textContent, listsCountries ? selected.value : selected.value.match(/^\+\d+$/)?.[0]);
     }
-    if (picker.tagName === 'INPUT') return SF.countryFromPicker(picker.value, '');
+    if (picker.tagName === 'INPUT') return SF.countryFromPicker(picker.value.trim().replace(/^(?=\d{1,4}$)/, '+'), '');
     const label = [picker.getAttribute('aria-label'), picker.title].filter(Boolean).join(' ');
     const text = picker.textContent.trim();
     if (/\+\s?\d/.test(text) || SF.isCountryCodeHint(label.toLowerCase())) return SF.countryFromPicker(text, '');
@@ -236,20 +256,77 @@
     return null;
   };
 
+  const phoneAttempts = new Map();
+
+  const phoneTarget = (el, hint) => {
+    if (!SF.isPhoneField(el, hint)) return null;
+    const picked = phoneCountry(el, hint);
+    const written = SF.countryFromNumber(el.value, picked);
+    const suggested = SF.countryFromNumber(el.placeholder, picked);
+    const international = Boolean(written || suggested || SF.isInternationalHint(hint));
+    const current = hasError(el) ? picked || written : written || picked;
+    const country = current || suggested || (international ? SF.locale().countryCode : null);
+    return country ? { country, international } : null;
+  };
+
+  const phoneValue = (el, hint, rules) => {
+    const target = phoneTarget(el, hint);
+    const national = target && SF.phoneFor(target.country);
+    if (!national) return null;
+    const attempts = phoneAttempts.get(el) || 0;
+    phoneAttempts.set(el, attempts + 1);
+    const full = `${SF.dialCodeFor(target.country)}${national}`;
+    const retryOtherFormat = hasError(el) && attempts % 2 === 1;
+    const choices = target.international !== retryOtherFormat ? [full, national] : [national, full];
+    return choices.find((phone) => fitsRules(phone, rules) && !(el.maxLength > 0 && phone.length > el.maxLength));
+  };
+
   const wrongForCountry = (el) => {
     const value = String(el.value ?? '').trim();
     if (!value) return false;
-    const country = phoneCountry(el, describe(el));
-    return Boolean(country) && !SF.isValidPhone(value, country);
+    const target = phoneTarget(el, describe(el));
+    return Boolean(target) && !SF.isValidPhone(value, target.country);
+  };
+
+  const besidePhone = (el) => {
+    let node = composedParent(el);
+    for (let depth = 0; node && depth < 3; depth += 1, node = composedParent(node)) {
+      const others = queryAll(node, 'input').filter((input) => input !== el && input.getClientRects().length > 0);
+      if (others.length) return others.length === 1 && SF.isPhoneField(others[0], describe(others[0]));
+    }
+    return false;
+  };
+
+  const countryCodeValue = (el, hint) => {
+    if (el.tagName !== 'INPUT' || !SF.isCountryCodeHint(hint) || SF.isPhoneField(el, hint)) return null;
+    const { countryCode } = SF.locale();
+    const wantsDialCode =
+      ['tel', 'number'].includes(el.type) || /dial|calling|\bisd\b|phone|mobile|\btel\b|\+ ?\d/.test(hint) || besidePhone(el);
+    if (!wantsDialCode) return countryCode;
+    const dialCode = SF.dialCodeFor(countryCode);
+    return el.type === 'number' || (el.maxLength > 0 && el.maxLength < dialCode.length) ? dialCode.slice(1) : dialCode;
+  };
+
+  const CONFIRM_HINT = /confirm|repeat|\bre ?(?:enter|type)|again|verify/;
+
+  const passwordToRepeat = (el, hint) => {
+    if (el.tagName !== 'INPUT' || !(el.type === 'password' || (el.type === 'text' && /password|passcode/.test(hint)))) return null;
+    if (!CONFIRM_HINT.test(hint)) return null;
+    const earlier = queryAll(composedClosest(el, 'form') || scope, 'input').filter((input) => {
+      if (input === el || !(input.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      const inputHint = describe(input);
+      return (input.type === 'password' || /password|passcode/.test(inputHint)) && !CONFIRM_HINT.test(inputHint);
+    });
+    return earlier.at(-1)?.value || null;
   };
 
   const fitsRules = (text, rules) =>
-    (!rules.digits || (text.length >= rules.digits.min && text.length <= rules.digits.max)) &&
+    (!rules.digits ||
+      (text.replace(/\D/g, '').length >= rules.digits.min && text.replace(/\D/g, '').length <= rules.digits.max)) &&
     (!rules.pattern || new RegExp(`^(?:${rules.pattern})$`).test(text));
 
-  const setValue = (el, value) => {
+  const writeValue = (el, text) => {
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
-    const text = el.maxLength > 0 ? String(value).slice(0, el.maxLength) : String(value);
     el.focus();
     if (setter) setter.call(el, text);
     else el.value = text;
@@ -257,6 +334,17 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.blur();
   };
+
+  const setValue = (el, value) => {
+    const before = el.value;
+    remember(el, () => writeValue(el, before));
+    writeValue(el, el.maxLength > 0 ? String(value).slice(0, el.maxLength) : String(value));
+  };
+
+  const dateText = (el, hint) =>
+    el.tagName === 'INPUT' && ['text', 'tel'].includes(el.type) && SF.isDateFormat(el.placeholder)
+      ? SF.formatDates(el.placeholder, SF.isDateRangeFormat(el.placeholder) ? [SF.dateFor('start'), SF.dateFor('end')] : [SF.dateFor(hint)])
+      : null;
 
   const press = (el, key) =>
     el.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
@@ -291,9 +379,8 @@
 
   const valueFor = (el, rules) => {
     const hint = describe(el);
-    const country = phoneCountry(el, hint);
-    const phone = country && SF.phoneFor(country);
-    if (phone && fitsRules(phone, rules)) return phone;
+    const known = dateText(el, hint) || passwordToRepeat(el, hint) || phoneValue(el, hint, rules) || countryCodeValue(el, hint);
+    if (known) return known;
     if (['date', 'datetime-local', 'month'].includes(el.type) && rules.after) {
       const later = laterDate(el, rules);
       if (later) return later;
@@ -310,9 +397,13 @@
     !String(el.value ?? '').trim() || hasError(el) || Boolean(el.validity && !el.validity.valid);
 
   const fillText = (el) => {
+    if (!el.value && SF.isDateRangeFormat(el.placeholder)) return false;
     const wrongPhone = wrongForCountry(el);
-    if (!wrongPhone && !needsWork(el)) return false;
-    const fixing = wrongPhone || hasError(el);
+    const repeated = passwordToRepeat(el, describe(el));
+    const mismatched = Boolean(repeated && el.value && el.value !== repeated);
+    if (!wrongPhone && !mismatched && !needsWork(el)) return false;
+    const onlyDialCode = /^\+\d{1,4}$/.test(String(el.value ?? '').trim());
+    const fixing = (wrongPhone && !onlyDialCode) || mismatched || hasError(el);
     setValue(el, valueFor(el, rulesFor(el)));
     if (fixing) stats.fixed += 1;
     else stats.filled += 1;
@@ -439,10 +530,19 @@
     if (rules.minLength) target = Math.max(target, rules.minLength);
     if (allowed !== null) target = Math.min(target, allowed);
     if (rules.minLength && target < rules.minLength) {
-      couldNotFill.push(`Could not fill: ${hint}`);
+      couldNotFill.push({ text: `Could not fill: ${hint}`, el });
       return false;
     }
     const paragraphs = richParagraphs(hint, target);
+    if (el.textContent.trim()) lasting += 1;
+    else {
+      remember(el, () => {
+        el.focus();
+        selectEditorContents(el);
+        el.ownerDocument.execCommand('delete', false, null);
+        el.blur();
+      });
+    }
     const expected = paragraphs.join('');
     const doc = el.ownerDocument;
     const afterAttempt = async () => {
@@ -493,7 +593,7 @@
 
     el.blur();
     if (!verified) {
-      couldNotFill.push(`Could not fill: ${hint}`);
+      couldNotFill.push({ text: `Could not fill: ${hint}`, el });
       return false;
     }
     if (fixing) stats.fixed += 1;
@@ -505,9 +605,16 @@
     if (el.value && !hasError(el)) return false;
     const options = Array.from(el.options).filter((option) => option.value && !option.disabled);
     if (!options.length) return false;
-    setValue(el, SF.pick(options).value);
+    const preferred = SF.localeOption(options, describe(el), (option) => ({ label: option.textContent, value: option.value }));
+    setValue(el, (preferred || SF.pick(options)).value);
     stats.filled += 1;
     return true;
+  };
+
+  const chooseItem = (items, trigger) => {
+    const hint = `${describe(trigger)} ${trigger.textContent.trim().toLowerCase()}`;
+    const read = (item) => ({ label: item.textContent, value: item.getAttribute('data-value') });
+    return SF.localeOption(items, hint, read) || SF.pick(items);
   };
 
   const closeLayer = async (trigger, content) => {
@@ -517,6 +624,7 @@
   };
 
   const radixSelect = async (trigger) => {
+    if (SF.isDateFormat(trigger.textContent)) return false;
     const empty = trigger.hasAttribute('data-placeholder') || PLACEHOLDER_TEXT.test(trigger.textContent.trim());
     const errored = hasError(trigger);
     if (!empty && !errored) return false;
@@ -534,7 +642,8 @@
       await closeLayer(trigger, list);
       return false;
     }
-    const option = SF.pick(options);
+    const option = chooseItem(options, trigger);
+    lasting += 1;
     if (option.hasAttribute('cmdk-item')) option.click();
     else {
       option.focus();
@@ -569,7 +678,8 @@
       press(el, 'Escape');
       return false;
     }
-    const option = SF.pick(options);
+    const option = chooseItem(options, el);
+    lasting += 1;
     option.click();
     await wait(150);
     const selected = el.value !== before || option.getAttribute('aria-selected') === 'true';
@@ -641,7 +751,7 @@
     ).filter((item) => item.textContent.trim() && !/^(select all|clear|close)/i.test(item.textContent.trim()));
     if (!items.length) return false;
     const count = Math.min(items.length, atLeastOne ? SF.rand(1, 2) : 1);
-    const chosen = new Set();
+    const chosen = new Set([chooseItem(items, trigger)]);
     while (chosen.size < count) chosen.add(SF.pick(items));
     for (const item of chosen) {
       item.click();
@@ -651,8 +761,228 @@
     return true;
   };
 
+  const dayNumber = (el) => {
+    const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent.trim();
+      if (text) texts.push(text);
+      if (texts.length > 2) return null;
+    }
+    if (!texts.length || !/^\d{1,2}$/.test(texts[0]) || (texts[1] && !/^[\d०-९]{1,2}$/.test(texts[1]))) return null;
+    const day = Number(texts[0]);
+    return day >= 1 && day <= 32 ? day : null;
+  };
+
+  const calendarMonths = () => {
+    for (const selector of ['button, [role="gridcell"], [role="button"], td', 'div, span, li, a, p']) {
+      const cells = queryAll(document, selector)
+        .filter((el) => el.textContent.length < 12 && el.getClientRects().length > 0 && !inReport(el))
+        .map((el) => ({ el, day: dayNumber(el) }))
+        .filter((cell) => cell.day);
+      const elements = new Set(cells.map((cell) => cell.el));
+      const outer = new Set();
+      const nested = selector.startsWith('button');
+      for (const { el } of cells) {
+        for (let node = composedParent(el); node; node = composedParent(node)) {
+          if (elements.has(node)) outer.add(nested ? node : el);
+        }
+      }
+      const months = [];
+      let month = [];
+      for (const cell of cells) {
+        if (outer.has(cell.el)) continue;
+        if (cell.day === 1) {
+          month = [cell];
+          months.push(month);
+        } else if (month.length && cell.day === month.at(-1).day + 1) month.push(cell);
+        else month = [];
+      }
+      const complete = months.filter((days) => days.length >= 28);
+      if (complete.length) return complete;
+    }
+    return [];
+  };
+
+  const pickableDays = (month) =>
+    month
+      .map(({ el }) => el)
+      .filter((el) =>
+        [el, composedParent(el)].every(
+          (node) =>
+            !node.disabled &&
+            node.getAttribute('aria-disabled') !== 'true' &&
+            !Array.from(node.classList).some((token) => /(?:^|[_-])(?:outside|disabled|hidden)$/.test(token)),
+        ),
+      );
+
+  const isFloating = (el) => {
+    for (let node = el; node; node = composedParent(node)) {
+      if (['absolute', 'fixed'].includes(getComputedStyle(node).position)) return true;
+    }
+    return false;
+  };
+
+  const waitForMonths = async (accept) => {
+    const started = Date.now();
+    while (Date.now() - started < 500) {
+      const months = calendarMonths().filter(accept);
+      if (months.length) return months;
+      await wait(60);
+    }
+    return [];
+  };
+
+  const openCalendar = async (trigger) => {
+    const before = calendarMonths();
+    const known = new Set(before.map((month) => month[0].el));
+    const isNew = (month) => !known.has(month[0].el);
+    trigger.focus();
+    await wait(80);
+    let months = calendarMonths().filter(isNew);
+    if (months.length) return months;
+    trigger.click();
+    months = await waitForMonths(isNew);
+    if (months.length) return months;
+    if (before.length) {
+      const remaining = calendarMonths().filter((month) => isFloating(month[0].el));
+      if (remaining.length) return remaining;
+      trigger.click();
+      return waitForMonths(() => true);
+    }
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+      trigger.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, composed: true, button: 0 }));
+    }
+    return waitForMonths(isNew);
+  };
+
+  const popupAround = (el, trigger) => {
+    let popup = el;
+    for (let node = composedParent(el); node && node !== document.body; node = composedParent(node)) {
+      if (node === trigger || node.contains(trigger)) break;
+      popup = node;
+    }
+    return popup;
+  };
+
+  const APPLY = /^(apply|done|ok|select|confirm)$/i;
+
+  const dateTriggers = () => {
+    const triggers = new Map();
+    for (const el of queryAll(scope, 'input, button, div, span, p, a')) {
+      const input = el.tagName === 'INPUT';
+      const text = input
+        ? !el.value && el.placeholder
+        : Array.from(el.childNodes, (node) => (node.nodeType === 3 ? node.textContent : '')).join('').trim();
+      if (!SF.isDateFormat(text)) continue;
+      const trigger = input
+        ? el
+        : composedClosest(el, 'button, [role="button"], [role="combobox"], [aria-haspopup], [tabindex]:not([tabindex="-1"])') || el;
+      const blocked = trigger.disabled || trigger.getAttribute('aria-disabled') === 'true' || inReport(trigger);
+      if (blocked || !trigger.getClientRects().length) continue;
+      if (composedClosest(trigger, '[aria-hidden="true"], [inert]')) continue;
+      triggers.set(trigger, text);
+    }
+    return triggers;
+  };
+
+  const dateAttempts = new Map();
+
+  const calendarField = async (trigger, format) => {
+    const attempts = dateAttempts.get(trigger) || 0;
+    if (attempts > 1) return false;
+    dateAttempts.set(trigger, attempts + 1);
+    const isInput = trigger.tagName === 'INPUT';
+    const hint = describe(trigger);
+    const filled = () =>
+      isInput
+        ? Boolean(trigger.value)
+        : !trigger.isConnected || !Array.from(queryAll(trigger, '*')).concat(trigger).some((el) => SF.isDateFormat(el.textContent));
+    const finish = () => {
+      const stale = couldNotFill.findIndex((item) => item.el === trigger);
+      if (stale >= 0) couldNotFill.splice(stale, 1);
+      stats.filled += 1;
+      return true;
+    };
+    const months = await openCalendar(trigger);
+    if (!months.length) {
+      if (isInput && !trigger.readOnly) {
+        setValue(trigger, dateText(trigger, hint));
+        return finish();
+      }
+      if (isInput || trigger.matches('button, [aria-haspopup]')) couldNotFill.push({ text: `Could not fill: ${hint || format}`, el: trigger });
+      return false;
+    }
+    const range = SF.isDateRangeFormat(format) || months.length > 1;
+    let popup = popupAround(months[0][0].el, trigger);
+    const inPopup = () => calendarMonths().filter((month) => popup.contains(month[0].el));
+    const settle = async () => {
+      await wait(120);
+      if (filled() && !inPopup().length) return true;
+      if (clickByText(popup, APPLY)) await wait(150);
+      return filled();
+    };
+    const past = /birth|\bdob\b/.test(hint);
+    let ahead = months.length > 1;
+    if (!ahead && !past) {
+      const next = queryAll(popup, '[aria-label*="next" i], [title*="next" i], [name="next-month"], [class*="next" i]').find(
+        (el) => el.matches('button, [role="button"], a') && !el.disabled,
+      );
+      if (next) {
+        next.click();
+        await wait(150);
+        ahead = true;
+      }
+    }
+    const today = new Date().getDate();
+    const choices = () => {
+      const days = pickableDays(inPopup().at(-1) || []);
+      if (ahead) return days;
+      const suitable = days.filter((el) => (past ? dayNumber(el) < today : dayNumber(el) > today));
+      return suitable.length > 1 ? suitable : days;
+    };
+    const first = choices();
+    if (first.length) {
+      const start = SF.rand(0, Math.max(0, Math.floor(first.length / 2) - 1));
+      first[start].click();
+      if (range) {
+        await wait(120);
+        const second = choices();
+        second[SF.rand(Math.min(start + 1, second.length - 1), second.length - 1)]?.click();
+      }
+    }
+    let done = await settle();
+    if (!done && popup.isConnected) {
+      const inputs = queryAll(popup, 'input').filter((el) => usable(el) && SF.isDateFormat(el.placeholder));
+      const dates = [SF.dateFor('start'), SF.dateFor('end')];
+      for (const [index, input] of inputs.entries()) {
+        writeValue(input, SF.formatDates(input.placeholder, [dates[Math.min(index, 1)]]));
+        press(input, 'Enter');
+        await wait(80);
+      }
+      if (inputs.length) done = await settle();
+    }
+    if (!done && range && popup.isConnected) {
+      const preset = queryAll(popup, 'button, li, a, [role="option"], [role="button"], div, span')
+        .filter((el) => /^next (?:7 days|week|month|30 days)$/i.test(el.textContent.trim()))
+        .find((el, index, matches) => !matches.some((other) => other !== el && el.contains(other)));
+      preset?.click();
+      if (preset) done = await settle();
+    }
+    if (done) {
+      lasting += 1;
+      return finish();
+    }
+    if (!clickByText(popup, /^(cancel|close)$/i)) press(document.activeElement || document.body, 'Escape');
+    await wait(120);
+    couldNotFill.push({ text: `Could not fill: ${hint || format}`, el: trigger });
+    return false;
+  };
+
   const popoverField = async (trigger) => {
     const text = trigger.textContent.trim();
+    if (SF.isDateFormat(text)) return false;
     const empty = !text || PLACEHOLDER_TEXT.test(text);
     const errored = hasError(trigger);
     if (!empty && !errored) return false;
@@ -670,6 +1000,7 @@
       if (!done) await closeLayer(trigger, content);
     }
     if (done) {
+      lasting += 1;
       if (errored) stats.fixed += 1;
       else stats.filled += 1;
     }
@@ -677,9 +1008,13 @@
   };
 
   const tickBoxes = () => {
+    if (settings.checkboxes === 'none') return 0;
+    const wanted = (el) =>
+      settings.checkboxes !== 'required' || el.required || el.getAttribute('aria-required') === 'true' || hasError(el);
     let changed = 0;
     for (const el of queryAll(scope, 'input[type="checkbox"]')) {
-      if (usable(el) && !el.checked) {
+      if (usable(el) && !el.checked && wanted(el)) {
+        remember(el, () => el.checked && el.click());
         el.click();
         changed += 1;
       }
@@ -690,8 +1025,12 @@
         usable(el) &&
         el.getAttribute('aria-checked') !== 'true' &&
         el.getAttribute('aria-checked') !== 'mixed' &&
-        el.getAttribute('data-state') !== 'checked'
+        el.getAttribute('data-state') !== 'checked' &&
+        wanted(el)
       ) {
+        remember(el, () => {
+          if (el.getAttribute('aria-checked') === 'true' || el.getAttribute('data-state') === 'checked') el.click();
+        });
         el.click();
         changed += 1;
       }
@@ -709,6 +1048,7 @@
     for (const list of groups.values()) {
       if (!list.some((el) => el.checked)) {
         SF.pick(list).click();
+        lasting += 1;
         changed += 1;
       }
     }
@@ -719,6 +1059,7 @@
       );
       if (radios.length && !checked) {
         SF.pick(radios).click();
+        lasting += 1;
         changed += 1;
       }
     }
@@ -748,13 +1089,19 @@
 
   const attachFile = async (el) => {
     if (el.disabled || inReport(el) || (el.files?.length && !hasError(el))) return false;
+    if (composedClosest(composedParent(el), '[aria-hidden="true"], [inert]')) return false;
     const file = await sampleFile((el.accept || '').toLowerCase());
     if (!file) return false;
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    el.files = transfer.files;
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const attach = (files) => {
+      const transfer = new DataTransfer();
+      for (const item of files) transfer.items.add(item);
+      el.files = transfer.files;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const before = Array.from(el.files || []);
+    remember(el, () => attach(before));
+    attach([file]);
     stats.filled += 1;
     return true;
   };
@@ -781,6 +1128,9 @@
     for (const trigger of queryAll(scope, 'button[role="combobox"]')) {
       if (usable(trigger) && (await radixSelect(trigger))) changed += 1;
     }
+    for (const [trigger, format] of dateTriggers()) {
+      if (await calendarField(trigger, format)) changed += 1;
+    }
     for (const trigger of queryAll(scope, 'button[aria-haspopup="dialog"], button[aria-haspopup="listbox"]')) {
       if (trigger.getAttribute('role') === 'combobox' || !usable(trigger)) continue;
       if (await popoverField(trigger)) changed += 1;
@@ -789,17 +1139,35 @@
   };
 
   const unresolved = () => {
-    const messages = new Set();
+    const found = [];
+    const add = (text, el) => {
+      if (!found.some((item) => item.text === text && item.el === el)) found.push({ text, el });
+    };
     for (const el of queryAll(scope, CONTROLS)) {
       if (inReport(el) || el.getClientRects().length === 0) continue;
-      for (const text of errorTexts(el)) messages.add(text);
+      for (const text of errorTexts(el)) add(text, el);
     }
     for (const node of queryAll(scope, 'main p, main span, main small, [role="dialog"] p, [role="dialog"] span')) {
       const text = node.textContent.trim();
-      if (node.childElementCount === 0 && !inReport(node) && text.length < 160 && looksLikeError(node)) messages.add(text);
+      const listed = found.some((item) => item.text === text);
+      if (!listed && node.childElementCount === 0 && !inReport(node) && text.length < 160 && looksLikeError(node)) add(text, node);
     }
-    for (const text of couldNotFill) messages.add(text);
-    return [...messages].slice(0, 8);
+    for (const { text, el } of couldNotFill) add(text, el);
+    return found;
+  };
+
+  const undo = () => {
+    let missed = lasting;
+    for (const [el, restore] of [...changes].reverse()) {
+      if (el.isConnected) restore();
+      else missed += 1;
+    }
+    return missed;
+  };
+
+  const jumpTo = (el) => {
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
   };
 
   const report = (left) => {
@@ -807,26 +1175,57 @@
     const box = document.createElement('div');
     box.id = REPORT_ID;
     box.style.cssText =
-      'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:360px;padding:10px 12px;border-radius:8px;background:#121212;color:#fff;font:12px/16px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer';
-    const head = document.createElement('div');
+      'position:fixed;right:16px;bottom:16px;z-index:2147483647;pointer-events:auto;max-width:360px;padding:10px 12px;border-radius:8px;background:#121212;color:#fff;font:12px/16px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer';
+    const line = (text) => {
+      const node = document.createElement('div');
+      node.textContent = text;
+      return node;
+    };
+    const button = (text, css, onClick) => {
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.textContent = text;
+      node.style.cssText = `all:unset;display:block;cursor:pointer;margin-top:6px;${css}`;
+      node.addEventListener('click', (event) => {
+        event.stopPropagation();
+        onClick();
+      });
+      return node;
+    };
+    const head = line(`Smart Filler: filled ${stats.filled}, fixed ${stats.fixed} error${stats.fixed === 1 ? '' : 's'}.`);
     head.style.fontWeight = '600';
-    head.textContent = `Smart Filler: filled ${stats.filled}, fixed ${stats.fixed} error${stats.fixed === 1 ? '' : 's'}.`;
     box.append(head);
     if (left.length) {
-      const note = document.createElement('div');
+      const note = line('Still showing:');
       note.style.marginTop = '6px';
-      note.textContent = 'Still showing:';
-      box.append(note);
-      for (const text of left) {
-        const line = document.createElement('div');
-        line.style.color = '#ff9b9b';
-        line.textContent = `• ${text}`;
-        box.append(line);
-      }
+      const list = document.createElement('div');
+      list.style.cssText = 'max-height:240px;overflow-y:auto';
+      for (const { text, el } of left) list.append(button(`• ${text}`, 'color:#ff9b9b', () => jumpTo(el)));
+      box.append(note, list);
+    }
+    let timer;
+    const closeLater = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => box.remove(), 15000);
+    };
+    if (changes.size) {
+      box.append(
+        button('Undo', 'font-weight:600;text-decoration:underline', () => {
+          const missed = undo();
+          box.replaceChildren(line('Smart Filler: previous values restored.'));
+          if (missed) box.append(line(`${missed} dropdown, date, radio or editor change${missed === 1 ? '' : 's'} could not be undone.`));
+          closeLater();
+        }),
+      );
     }
     box.addEventListener('click', () => box.remove());
-    document.body.append(box);
-    setTimeout(() => box.remove(), left.length ? 15000 : 6000);
+    box.addEventListener('pointerdown', (event) => event.stopPropagation());
+    box.addEventListener('mousedown', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+    });
+    (modal?.matches(':modal') ? modal : document.body).append(box);
+    if (!left.length) closeLater();
   };
 
   try {

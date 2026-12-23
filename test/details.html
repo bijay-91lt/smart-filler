@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Smart Filler Details Test</title>
+  </head>
+  <body>
+    <main>
+      <form id="account">
+        <label for="current">Current password</label>
+        <input id="current" type="password">
+        <label for="fresh">New password</label>
+        <input id="fresh" type="password">
+        <p id="fresh-error" role="alert"></p>
+        <label for="confirm">Confirm password</label>
+        <input id="confirm" type="password">
+      </form>
+      <form id="address">
+        <label for="country">Country</label>
+        <select id="country">
+          <option value="">Select country</option>
+          <option value="1">Canada</option>
+          <option value="2">India</option>
+          <option value="3">Nepal</option>
+          <option value="4">United Kingdom</option>
+          <option value="5">United States Minor Outlying Islands</option>
+          <option value="6">United States</option>
+        </select>
+        <label for="state">State</label>
+        <select id="state">
+          <option value="">Select state</option>
+          <option value="a">Ontario</option>
+          <option value="b">Bagmati Province</option>
+          <option value="c">New York</option>
+          <option value="d">Gandaki Province</option>
+        </select>
+        <label for="currency">Currency</label>
+        <button id="currency" type="button" role="combobox" aria-expanded="false" aria-controls="currency-list" data-placeholder>Select currency</button>
+        <div id="currency-list" role="listbox" hidden>
+          <div role="option">CAD - Canadian Dollar</div>
+          <div role="option">NPR - Nepalese Rupee</div>
+          <div role="option">USD - US Dollar</div>
+          <div role="option">EUR - Euro</div>
+        </div>
+      </form>
+      <form id="contact">
+        <div>
+          <input id="dial" aria-label="Country code">
+          <input id="dial-phone" type="tel" aria-label="Phone">
+        </div>
+        <div><input id="iso" aria-label="Country code"></div>
+        <div><input id="prefilled" type="tel" aria-label="Phone" value="+977"></div>
+        <div><input id="full" type="tel" aria-label="Phone" placeholder="+1 201 555 0123"></div>
+        <div><input id="stated" aria-label="Phone number with country code"></div>
+        <div><input id="complete" type="tel" aria-label="Phone" value="+971501234567"></div>
+      </form>
+      <form id="dates">
+        <input id="week" type="week" aria-label="Week">
+        <input id="year" type="number" aria-label="Year">
+      </form>
+      <form id="toggles">
+        <label><input id="optional" type="checkbox"> Suspend account</label>
+        <label><input id="required" type="checkbox" required> I accept the terms</label>
+        <button id="switch" type="button" role="switch" aria-checked="false" aria-label="Alerts"></button>
+      </form>
+      <form id="typed">
+        <label for="typed-email">Email</label>
+        <input id="typed-email" value="not an email" aria-invalid="true" aria-describedby="typed-error">
+        <p id="typed-error" role="alert">Enter a valid email address</p>
+      </form>
+    </main>
+    <script>
+      const list = document.getElementById('currency-list');
+      const currency = document.getElementById('currency');
+      currency.addEventListener('click', () => {
+        currency.setAttribute('aria-expanded', 'true');
+        list.hidden = false;
+      });
+      for (const option of list.children) {
+        option.addEventListener('click', () => {
+          currency.textContent = option.textContent;
+          currency.removeAttribute('data-placeholder');
+          currency.setAttribute('aria-expanded', 'false');
+          list.hidden = true;
+        });
+      }
+      const toggle = document.getElementById('switch');
+      toggle.addEventListener('click', () => {
+        toggle.setAttribute('aria-checked', String(toggle.getAttribute('aria-checked') !== 'true'));
+      });
+      const fresh = document.getElementById('fresh');
+      if (location.search === '?strict') {
+        fresh.addEventListener('input', () => {
+          document.getElementById('fresh-error').textContent = /^[a-z0-9]{14,}$/i.test(fresh.value)
+            ? ''
+            : 'Password must be at least 14 characters and only contain letters and numbers';
+        });
+        fresh.setAttribute('aria-describedby', 'fresh-error');
+      }
+    </script>
+  </body>
+</html>

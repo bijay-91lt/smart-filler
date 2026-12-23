@@ -1,13 +1,17 @@
 (() => {
-  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false };
+  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'all', keepPerson: false };
   const locale = document.getElementById('locale');
   const voipProfile = document.getElementById('voip-profile');
   const fillWholePage = document.getElementById('fill-whole-page');
+  const checkboxes = document.getElementById('checkboxes');
+  const keepPerson = document.getElementById('keep-person');
 
   chrome.storage.sync.get(defaults, (settings) => {
     locale.value = settings.locale;
     voipProfile.checked = settings.voipProfile;
     fillWholePage.checked = settings.fillWholePage;
+    checkboxes.value = settings.checkboxes;
+    keepPerson.checked = settings.keepPerson;
   });
 
   const save = () =>
@@ -15,9 +19,13 @@
       locale: locale.value,
       voipProfile: voipProfile.checked,
       fillWholePage: fillWholePage.checked,
+      checkboxes: checkboxes.value,
+      keepPerson: keepPerson.checked,
     });
 
   locale.addEventListener('change', save);
   voipProfile.addEventListener('change', save);
   fillWholePage.addEventListener('change', save);
+  checkboxes.addEventListener('change', save);
+  keepPerson.addEventListener('change', save);
 })();

@@ -46,18 +46,21 @@ const loadExtension = async (target, withProfile = false) => {
   for (const file of files) await target.addScriptTag({ path: resolve(project, file) });
 };
 
-const openPage = async (path, settings = {}, withProfile = false) => {
+const openPage = async (path, settings = {}, withProfile = false, identity = undefined) => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/${path}`);
-  await page.evaluate((value) => {
-    window.SmartFiller = { settings: { locale: 'NP', voipProfile: false, fillWholePage: false, ...value } };
-  }, settings);
+  await page.evaluate(([value, person]) => {
+    window.SmartFiller = { identity: person, settings: { locale: 'NP', voipProfile: false, fillWholePage: false, ...value } };
+  }, [settings, identity]);
   await loadExtension(page, withProfile);
-  await page.waitForSelector('#smart-filler-report', { timeout: 5000 });
+  await page.waitForSelector('#smart-filler-report', { timeout: 25000 });
   return page;
 };
 
-const test = async (name, run) => {
+const queue = [];
+const test = (name, run) => queue.push({ name, run });
+
+const runTest = async ({ name, run }) => {
   let pass = false;
   let detail = '';
   try {
@@ -65,17 +68,29 @@ const test = async (name, run) => {
   } catch (error) {
     detail = error.message;
   }
-  results.push({ name, status: pass ? 'PASS' : 'FAIL', detail });
+  return { name, status: pass ? 'PASS' : 'FAIL', detail };
 };
 
-await test('Empty Tiptap editor is filled', async () => {
+const runQueue = async (workers) => {
+  let next = 0;
+  const work = async () => {
+    while (next < queue.length) {
+      const index = next;
+      next += 1;
+      results[index] = await runTest(queue[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, work));
+};
+
+test('Empty Tiptap editor is filled', async () => {
   const page = await openPage('tiptap.html');
   const result = await page.evaluate(() => window.editor.getText().length > 0);
   await page.close();
   return result;
 });
 
-await test('Existing editor text is left untouched', async () => {
+test('Existing editor text is left untouched', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/tiptap.html`);
   await page.waitForFunction(() => Boolean(window.editor));
@@ -89,7 +104,7 @@ await test('Existing editor text is left untouched', async () => {
   return before === after;
 });
 
-await test('Minimum 300 characters is met', async () => {
+test('Minimum 300 characters is met', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/tiptap.html`);
   await page.waitForFunction(() => Boolean(window.editor));
@@ -109,7 +124,7 @@ await test('Minimum 300 characters is met', async () => {
   return length >= 300;
 });
 
-await test('Editor with 50 character limit stays within limit', async () => {
+test('Editor with 50 character limit stays within limit', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/tiptap.html`);
   await page.waitForFunction(() => Boolean(window.editor));
@@ -124,14 +139,14 @@ await test('Editor with 50 character limit stays within limit', async () => {
   return length <= 50;
 });
 
-await test('Editor content has at least two paragraphs', async () => {
+test('Editor content has at least two paragraphs', async () => {
   const page = await openPage('tiptap.html');
   const count = await page.locator('#editor .ProseMirror > p').count();
   await page.close();
   return count >= 2;
 });
 
-await test('Character counter updates after fill', async () => {
+test('Character counter updates after fill', async () => {
   const page = await openPage('tiptap.html');
   await page.waitForFunction(() => Number(document.getElementById('counter').textContent.split('/')[0].trim()) > 0);
   const counter = await page.locator('#counter').textContent();
@@ -139,7 +154,7 @@ await test('Character counter updates after fill', async () => {
   return /[1-9]\d*\s*\/\s*5000/.test(counter || '');
 });
 
-await test('Two Tiptap editors are both filled', async () => {
+test('Two Tiptap editors are both filled', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/tiptap.html`);
   await page.waitForFunction(() => Boolean(window.editor));
@@ -159,7 +174,7 @@ await test('Two Tiptap editors are both filled', async () => {
   return lengths.every((length) => length > 0);
 });
 
-await test('Autocomplete tokens produce OTP and card formats', async () => {
+test('Autocomplete tokens produce OTP and card formats', async () => {
   const page = await openPage('forms.html');
   const values = await page.evaluate(() => [
     document.getElementById('otp').value,
@@ -170,7 +185,7 @@ await test('Autocomplete tokens produce OTP and card formats', async () => {
   return /^\d{6}$/.test(values[0]) && values[1] === '4242424242424242' && /^\d{2}\/\d{2}$/.test(values[2]);
 });
 
-await test('US locale produces a US phone and ZIP', async () => {
+test('US locale produces a US phone and ZIP', async () => {
   const page = await openPage('forms.html', { locale: 'US' });
   const values = await page.evaluate(() => [
     document.getElementById('locale-phone').value,
@@ -180,35 +195,35 @@ await test('US locale produces a US phone and ZIP', async () => {
   return /^20255501\d{2}$/.test(values[0]) && /^\d{5}$/.test(values[1]);
 });
 
-await test('Open shadow DOM input is filled', async () => {
+test('Open shadow DOM input is filled', async () => {
   const page = await openPage('forms.html');
   const value = await page.evaluate(() => document.getElementById('shadow-host').shadowRoot.getElementById('shadow-name').value);
   await page.close();
   return Boolean(value);
 });
 
-await test('Input combobox selects a listed option', async () => {
+test('Input combobox selects a listed option', async () => {
   const page = await openPage('forms.html');
   const value = await page.locator('#input-combobox').inputValue();
   await page.close();
   return ['Alpha Service', 'Beta Service'].includes(value);
 });
 
-await test('Radix-style combobox selects an option', async () => {
+test('Radix-style combobox selects an option', async () => {
   const page = await openPage('forms.html');
   const value = await page.locator('#radix-combobox').textContent();
   await page.close();
   return ['North', 'South'].includes(value?.trim() || '');
 });
 
-await test('Native select receives an option', async () => {
+test('Native select receives an option', async () => {
   const page = await openPage('forms.html');
   const value = await page.locator('#native-select').inputValue();
   await page.close();
   return ['NP', 'US'].includes(value);
 });
 
-await test('Same-origin iframe form is filled', async () => {
+test('Same-origin iframe form is filled', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/forms.html`);
   const frame = page.frames().find((candidate) => candidate.parentFrame());
@@ -220,7 +235,7 @@ await test('Same-origin iframe form is filled', async () => {
   return Boolean(value);
 });
 
-await test('Focused form scope leaves other forms untouched', async () => {
+test('Focused form scope leaves other forms untouched', async () => {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/forms.html`);
   await page.locator('#plain-name').focus();
@@ -232,7 +247,7 @@ await test('Focused form scope leaves other forms untouched', async () => {
   return Boolean(values[0]) && values[1] === '';
 });
 
-await test('VoIP profile values are absent when the profile is off', async () => {
+test('VoIP profile values are absent when the profile is off', async () => {
   const page = await openPage('forms.html', { voipProfile: false });
   const values = await page.evaluate(() => [
     document.getElementById('broker').value,
@@ -248,7 +263,7 @@ await test('VoIP profile values are absent when the profile is off', async () =>
   return values[0] !== 'localhost:9092' && !/^01\d{7}$/.test(values[1]) && !/^\d{3,4}$/.test(values[2]) && values[3] < 5060 && values[5] < 1000 && values[6] < 10000 && values[7] === 'undefined';
 });
 
-await test('A number for every country is valid, including shared dial codes', async () => {
+test('A number for every country is valid, including shared dial codes', async () => {
   const page = await openPage('phones.html');
   const failures = await page.evaluate(() => {
     const { SmartFiller: SF, libphonenumber: lib, libphonenumberExamples: examples } = window;
@@ -267,7 +282,7 @@ await test('A number for every country is valid, including shared dial codes', a
   return true;
 });
 
-await test('Phone numbers follow the country code beside each field', async () => {
+test('Phone numbers follow the country code beside each field', async () => {
   const page = await openPage('phones.html');
   const failures = await page.evaluate(() =>
     [...document.querySelectorAll('[data-expected]')]
@@ -279,14 +294,14 @@ await test('Phone numbers follow the country code beside each field', async () =
   return true;
 });
 
-await test('A phone number that suits its country code is kept', async () => {
+test('A phone number that suits its country code is kept', async () => {
   const page = await openPage('phones.html');
   const value = await page.locator('#kept').inputValue();
   await page.close();
   return value === '9812345678';
 });
 
-await test('A phone number is replaced when the country code changes during the fill', async () => {
+test('A phone number is replaced when the country code changes during the fill', async () => {
   const page = await openPage('phones.html');
   const result = await page.evaluate(() => {
     const input = document.getElementById('linked');
@@ -300,7 +315,7 @@ await test('A phone number is replaced when the country code changes during the 
   return result[0] === '+971' && result[1] && result[2] === '';
 });
 
-await test('Card and email fields beside a country code are not treated as phones', async () => {
+test('Card and email fields beside a country code are not treated as phones', async () => {
   const page = await openPage('phones.html');
   const values = await page.evaluate(() => [
     document.getElementById('card').value,
@@ -310,6 +325,209 @@ await test('Card and email fields beside a country code are not treated as phone
   return values[0] === '4242424242424242' && values[1].includes('@');
 });
 
+const valuesOf = (page, ids) =>
+  page.evaluate((list) => list.map((id) => document.getElementById(id).value), ids);
+
+test('Confirm password repeats the new password', async () => {
+  const page = await openPage('details.html');
+  const [current, fresh, confirm] = await valuesOf(page, ['current', 'fresh', 'confirm']);
+  await page.close();
+  return Boolean(fresh) && fresh === confirm && current !== fresh;
+});
+
+test('Confirm password follows a new password that was corrected', async () => {
+  const page = await openPage('details.html?strict');
+  const [fresh, confirm] = await valuesOf(page, ['fresh', 'confirm']);
+  await page.close();
+  return /^[a-z0-9]{14,}$/i.test(fresh) && fresh === confirm;
+});
+
+for (const mode of ['modal', 'hidden', 'native']) {
+  test(`Fields behind an open dialog stay empty (${mode})`, async () => {
+    const page = await openPage(`dialogs.html?${mode}`);
+    const [behind, inside] = await valuesOf(page, ['behind', mode === 'native' ? 'native-name' : 'aria-name']);
+    const files = await page.evaluate(() => document.getElementById('behind-file').files.length);
+    await page.close();
+    return behind === '' && files === 0 && Boolean(inside);
+  });
+}
+
+test('A dialog that is not modal leaves the page available', async () => {
+  const page = await openPage('dialogs.html?open');
+  const values = await valuesOf(page, ['behind', 'aria-name']);
+  await page.close();
+  return values.every(Boolean);
+});
+
+test('The report can be used inside a native modal dialog', async () => {
+  const page = await openPage('dialogs.html?native');
+  await page.locator('#smart-filler-report button', { hasText: 'Undo' }).click({ timeout: 3000 });
+  const [inside] = await valuesOf(page, ['native-name']);
+  await page.close();
+  return inside === '';
+});
+
+test('Country, state and currency dropdowns match the locale', async () => {
+  const outcomes = [];
+  for (const [locale, country, state, currency] of [
+    ['NP', '3', 'b', 'NPR'],
+    ['US', '6', 'c', 'USD'],
+  ]) {
+    const page = await openPage('details.html', { locale });
+    const values = await valuesOf(page, ['country', 'state']);
+    const text = await page.locator('#currency').textContent();
+    outcomes.push(values[0] === country && values[1] === state && text.startsWith(currency));
+    await page.close();
+  }
+  return outcomes.every(Boolean);
+});
+
+test('Checkbox setting ticks all, required only or none', async () => {
+  const outcomes = [];
+  for (const [checkboxes, expected] of [
+    ['all', 'true,true,true'],
+    ['required', 'false,true,false'],
+    ['none', 'false,false,false'],
+  ]) {
+    const page = await openPage('details.html', { checkboxes });
+    const state = await page.evaluate(() =>
+      [
+        document.getElementById('optional').checked,
+        document.getElementById('required').checked,
+        document.getElementById('switch').getAttribute('aria-checked'),
+      ].join(','),
+    );
+    outcomes.push(state === expected);
+    await page.close();
+  }
+  return outcomes.every(Boolean);
+});
+
+test('Country code text fields get a dial code or a country code', async () => {
+  const page = await openPage('details.html');
+  const values = await valuesOf(page, ['dial', 'iso']);
+  const phone = await page.evaluate(() =>
+    window.libphonenumber.isValidPhoneNumber(document.getElementById('dial-phone').value, 'NP'),
+  );
+  await page.close();
+  return values[0] === '+977' && values[1] === 'NP' && phone;
+});
+
+test('Phone fields that hold or ask for a dial code get the full number', async () => {
+  const page = await openPage('details.html');
+  const values = await valuesOf(page, ['prefilled', 'full', 'stated', 'complete']);
+  const valid = await page.evaluate((list) => list.map((value) => window.libphonenumber.isValidPhoneNumber(value)), values);
+  await page.close();
+  return (
+    valid.every(Boolean) &&
+    values[0].startsWith('+977') &&
+    values[1].startsWith('+1') &&
+    values[2].startsWith('+977') &&
+    values[3] === '+971501234567'
+  );
+});
+
+test('Week and year follow the current date', async () => {
+  const page = await openPage('details.html');
+  const [week, year] = await valuesOf(page, ['week', 'year']);
+  const known = await page.evaluate(() =>
+    ['2026-12-31', '2027-01-01', '2027-01-04', '2024-12-30'].map((date) => window.SmartFiller.weekOf(date)).join(),
+  );
+  await page.close();
+  const now = new Date().getFullYear();
+  return (
+    known === '2026-W53,2026-W53,2027-W01,2025-W01' &&
+    [now, now + 1].includes(Number(week.slice(0, 4))) &&
+    Number(year) <= now
+  );
+});
+
+test('Undo restores the previous values', async () => {
+  const page = await openPage('details.html');
+  const filled = await valuesOf(page, ['fresh', 'typed-email', 'country']);
+  await page.locator('#smart-filler-report button', { hasText: 'Undo' }).click();
+  const values = await valuesOf(page, ['fresh', 'typed-email', 'country', 'prefilled']);
+  const toggles = await page.evaluate(() => [
+    document.getElementById('optional').checked,
+    document.getElementById('switch').getAttribute('aria-checked'),
+  ]);
+  const message = await page.locator('#smart-filler-report').textContent();
+  await page.close();
+  return (
+    filled.every(Boolean) &&
+    values.join('|') === '|not an email||+977' &&
+    toggles.join() === 'false,false' &&
+    /1 dropdown, date, radio or editor change could not be undone/.test(message)
+  );
+});
+
+test('Undo empties an editor that was empty', async () => {
+  const page = await openPage('tiptap.html');
+  await page.locator('#smart-filler-report button', { hasText: 'Undo' }).click();
+  await page.waitForFunction(() => window.editor.getText().trim() === '', null, { timeout: 3000 });
+  await page.close();
+  return true;
+});
+
+test('An error in the report leads to its field', async () => {
+  const page = await openPage('details.html');
+  await page.locator('#smart-filler-report button', { hasText: 'Enter a valid email address' }).click();
+  const focused = await page.evaluate(() => document.activeElement.id);
+  const open = await page.locator('#smart-filler-report').count();
+  await page.close();
+  return focused === 'typed-email' && open === 1;
+});
+
+test('A supplied person is used for the fill', async () => {
+  const page = await openPage('forms.html', {}, false, {
+    first: 'Sita',
+    last: 'Rai',
+    tag: 111,
+    email: 'sita.rai111@example.com',
+    company: 'Rai Traders',
+    password: 'Test@123456',
+  });
+  const [email] = await valuesOf(page, ['plain-email']);
+  await page.close();
+  return email === 'sita.rai111@example.com';
+});
+
+const pickerResults = async (settings) => {
+  const page = await openPage('dates.html', settings);
+  const pickers = await page.evaluate(() => window.pickers.map(({ name, state }) => ({ name, ...state, text: state.read() })));
+  const report = await page.locator('#smart-filler-report').textContent();
+  await page.close();
+  return { pickers, report };
+};
+
+test('Date pickers of every kind get valid dates', async () => {
+  const { pickers, report } = await pickerResults();
+  const failures = pickers
+    .filter(({ name }) => name !== 'broken')
+    .filter(({ applied, range, open }) => open || applied.length !== (range ? 2 : 1) || (range && applied[0] >= applied[1]))
+    .map(({ name, applied, open }) => `${name}: ${applied} ${open ? 'open' : ''}`);
+  if (failures.length) throw new Error(failures.join('; '));
+  return pickers.length === 9 && !/trip validity/i.test(report);
+});
+
+test('A date picker that cannot be filled is closed and reported', async () => {
+  const { pickers, report } = await pickerResults();
+  const broken = pickers.find(({ name }) => name === 'broken');
+  return !broken.open && broken.applied.length === 0 && /Could not fill: broken validity/.test(report);
+});
+
+test('Text fields with a date format get a date in that format', async () => {
+  const page = await openPage('dates.html');
+  const [single, range, numeric] = await page.evaluate(() =>
+    ['typed-single', 'typed-range', 'typed-iso'].map((id) => document.getElementById(id).value),
+  );
+  await page.close();
+  return (
+    /^\d{2}\/\d{2}\/\d{4}$/.test(single) && /^\d{2}\/\d{2}\/\d{2} - \d{2}\/\d{2}\/\d{2}$/.test(range) && /^\d{4}-\d{2}-\d{2}$/.test(numeric)
+  );
+});
+
+await runQueue(4);
 await browser.close();
 await new Promise((resolveClose) => server.close(resolveClose));
 process.stdout.write('Test name | Result\n');
