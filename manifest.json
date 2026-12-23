@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Filler",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "Fills forms with type-aware fake data and fixes the values that the page rejects",
   "permissions": [
     "activeTab",

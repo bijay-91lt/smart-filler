@@ -4,34 +4,72 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Smart Filler Options</title>
+    <link rel="icon" href="icons/icon32.png">
+    <link rel="stylesheet" href="options.css">
   </head>
   <body>
     <main>
-      <label for="locale">Locale</label>
-      <select id="locale" name="locale">
-        <option value="NP">Nepal</option>
-        <option value="US">United States</option>
-        <option value="IN">India</option>
-        <option value="UK">United Kingdom</option>
-      </select>
-      <label>
-        <input id="voip-profile" type="checkbox">
-        Telecom/VoIP profile
-      </label>
-      <label>
-        <input id="fill-whole-page" type="checkbox">
-        Fill whole page even when a form is focused
-      </label>
-      <label for="checkboxes">Checkboxes and switches</label>
-      <select id="checkboxes" name="checkboxes">
-        <option value="all">Tick all</option>
-        <option value="required">Tick required only</option>
-        <option value="none">Leave as they are</option>
-      </select>
-      <label>
-        <input id="keep-person" type="checkbox">
-        Keep the same person in each tab
-      </label>
+      <header>
+        <img src="icons/icon128.png" alt="" width="48" height="48">
+        <div>
+          <h1>Smart Filler</h1>
+          <p>Open a page with a form, then <span id="shortcut">click the extension icon</span> to fill it with sample data.</p>
+        </div>
+      </header>
+
+      <section aria-labelledby="data-heading">
+        <h2 id="data-heading">Sample data</h2>
+        <div class="setting">
+          <div class="text">
+            <label for="locale">Country</label>
+            <p id="locale-help">Names, addresses and currency come from this country. Phone numbers do too, unless the form shows a different country code.</p>
+          </div>
+          <select id="locale" name="locale" aria-describedby="locale-help">
+            <option value="NP">Nepal</option>
+            <option value="US">United States</option>
+            <option value="IN">India</option>
+            <option value="UK">United Kingdom</option>
+          </select>
+        </div>
+        <div class="setting">
+          <div class="text">
+            <label for="keep-person">Keep using the same person</label>
+            <p id="keep-person-help"><b>Off:</b> each fill makes up a new name, email and password. <b>On:</b> every fill in a tab reuses the same ones until you close the tab. Useful for forms with several steps.</p>
+          </div>
+          <input id="keep-person" type="checkbox" role="switch" aria-describedby="keep-person-help">
+        </div>
+        <div class="setting">
+          <div class="text">
+            <label for="voip-profile">Telecom values</label>
+            <p id="voip-profile-help">Turn on for phone-system apps. Fields such as DID, extension, SIP port, commission and credit limit get realistic telecom values.</p>
+          </div>
+          <input id="voip-profile" type="checkbox" role="switch" aria-describedby="voip-profile-help">
+        </div>
+      </section>
+
+      <section aria-labelledby="scope-heading">
+        <h2 id="scope-heading">What gets filled</h2>
+        <div class="setting">
+          <div class="text">
+            <label for="fill-whole-page">Always fill the whole page</label>
+            <p id="fill-whole-page-help"><b>Off:</b> if your cursor is in a form, only that form is filled. <b>On:</b> all forms on the page are filled. If a pop-up window blocks the page, only the pop-up is filled.</p>
+          </div>
+          <input id="fill-whole-page" type="checkbox" role="switch" aria-describedby="fill-whole-page-help">
+        </div>
+        <div class="setting">
+          <div class="text">
+            <label for="checkboxes">Checkboxes and switches</label>
+            <p id="checkboxes-help">Choose which ones to turn on. Anything already on stays on.</p>
+          </div>
+          <select id="checkboxes" name="checkboxes" aria-describedby="checkboxes-help">
+            <option value="all">Turn on all</option>
+            <option value="required">Only required ones</option>
+            <option value="none">Leave as they are</option>
+          </select>
+        </div>
+      </section>
+
+      <p class="saved">Changes are saved automatically and apply to the next fill.</p>
     </main>
     <script src="options.js"></script>
   </body>

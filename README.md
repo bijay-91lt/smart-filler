@@ -4,7 +4,7 @@ Chrome extension that fills forms with type-aware fake data and fixes the values
 
 ## Install
 
-1. Download `smart-filler-1.4.3.zip` from this repository and unzip it into a folder you will keep.
+1. Download `smart-filler-1.4.4.zip` from this repository and unzip it into a folder you will keep.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open a page with a form and press `Alt+Shift+F`, or click the extension icon.
@@ -15,11 +15,11 @@ To update, replace the files in that folder with the new version and click the r
 
 Right-click the extension icon and choose **Options**.
 
-- **Locale**: Nepal, United States, India or United Kingdom. Country, state, city and currency dropdowns pick the matching option when the list has one.
-- **Telecom/VoIP profile**: values for telecom fields such as DID, extension and SIP port.
-- **Fill whole page even when a form is focused**: otherwise only the focused form is filled. While a modal dialog is open, only the dialog is filled.
-- **Checkboxes and switches**: tick all, tick required only, or leave as they are.
-- **Keep the same person in each tab**: reuse one name, email and password until the tab closes or the locale changes. Useful for forms with several steps.
+- **Country**: Nepal, United States, India or United Kingdom. Names, addresses and currency follow it, and country, state, city and currency dropdowns pick the matching option when the list has one.
+- **Keep using the same person**: reuse one name, email and password until the tab closes or the country changes. Useful for forms with several steps.
+- **Telecom values**: realistic values for telecom fields such as DID, extension and SIP port.
+- **Always fill the whole page**: otherwise only the form that has the cursor is filled. While a modal dialog is open, only the dialog is filled.
+- **Checkboxes and switches**: turn on all, only required ones, or leave them as they are.
 
 ## Report
 
@@ -31,7 +31,7 @@ Empty fields that show a date format, such as `YYYY-MM-DD` or `dd/mm/yy - dd/mm/
 
 ## Phone numbers
 
-When a country code sits beside a phone field, Smart Filler fills a number that is valid for that country. A number that does not suit the selected country is replaced, including one that was already in the field. A field that starts with a dial code, such as `+977`, gets the full international number. Without a country code, the number follows the locale set in the extension options.
+When a country code sits beside a phone field, Smart Filler fills a number that is valid for that country. A number that does not suit the selected country is replaced, including one that was already in the field. A field that starts with a dial code, such as `+977`, gets the full international number. Without a country code, the number follows the country set in the extension options.
 
 Validation uses [libphonenumber-js](https://gitlab.com/catamphetamine/libphonenumber-js) 1.13.14 (MIT), bundled in `vendor/`.
 
@@ -49,4 +49,4 @@ npm test
 
 To release, raise `version` in `manifest.json`, run `./pack.sh`, remove the previous ZIP and update the file name in the install steps.
 
-GitHub Actions runs the tests on every push to `main` and on pull requests. Pushing a tag that matches the version, such as `v1.4.3`, also publishes a GitHub release with the ZIP attached.
+GitHub Actions runs the tests on every push to `main` and on pull requests. Pushing a tag that matches the version, such as `v1.4.4`, also publishes a GitHub release with the ZIP attached.

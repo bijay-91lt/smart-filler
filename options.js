@@ -14,6 +14,14 @@
     keepPerson.checked = settings.keepPerson;
   });
 
+  chrome.commands.getAll((commands) => {
+    const keys = commands.find((command) => command.name === '_execute_action')?.shortcut;
+    if (!keys) return;
+    const key = document.createElement('kbd');
+    key.textContent = keys;
+    document.getElementById('shortcut').replaceChildren('press ', key, ' or click the extension icon');
+  });
+
   const save = () =>
     chrome.storage.sync.set({
       locale: locale.value,

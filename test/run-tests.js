@@ -5,10 +5,10 @@ import { chromium } from 'playwright';
 
 const root = resolve(import.meta.dirname);
 const project = resolve(root, '..');
-const mime = { '.html': 'text/html', '.js': 'text/javascript' };
+const mime = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.js': 'text/javascript' };
 const server = createServer(async (request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-  const base = pathname.startsWith('/vendor/') ? project : root;
+  const base = /^\/(?:vendor|icons)\/|^\/options\./.test(pathname) ? project : root;
   const file = resolve(base, `.${pathname}`);
   if (!file.startsWith(`${base}${sep}`) && file !== base) {
     response.writeHead(403).end();
@@ -595,6 +595,39 @@ test('The toast closes after 15 seconds with errors and 4 seconds without', asyn
     await page.close();
   }
   return outcomes.every(Boolean);
+});
+
+test('The options page shows saved settings and saves changes', async () => {
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.saved = { locale: 'IN', voipProfile: true, fillWholePage: false, checkboxes: 'required', keepPerson: false };
+    window.chrome = {
+      storage: { sync: { get: (defaults, done) => done({ ...defaults, ...window.saved }), set: (value) => (window.saved = value) } },
+      commands: { getAll: (done) => done([{ name: '_execute_action', shortcut: 'Alt+Shift+F' }]) },
+    };
+  });
+  await page.goto(`http://127.0.0.1:${address.port}/options.html`);
+  const shown = [
+    await page.getByLabel('Country').inputValue(),
+    await page.getByLabel('Telecom values').isChecked(),
+    await page.getByLabel('Checkboxes and switches').inputValue(),
+    (await page.locator('header p').textContent()).includes('press Alt+Shift+F or click the extension icon to fill it'),
+  ];
+  await page.getByLabel('Country').selectOption('US');
+  await page.getByLabel('Keep using the same person').check();
+  await page.getByLabel('Always fill the whole page').check();
+  await page.getByLabel('Checkboxes and switches').selectOption('none');
+  await page.getByLabel('Telecom values').uncheck();
+  const saved = await page.evaluate(() => window.saved);
+  await page.close();
+  return (
+    shown.join() === 'IN,true,required,true' &&
+    saved.locale === 'US' &&
+    saved.keepPerson &&
+    saved.fillWholePage &&
+    saved.checkboxes === 'none' &&
+    !saved.voipProfile
+  );
 });
 
 await runQueue(4);
