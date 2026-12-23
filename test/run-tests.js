@@ -569,6 +569,28 @@ test('The toast follows the system theme and ignores page styles', async () => {
   return backgrounds.join('|') === `${outer} rgb(255, 255, 255)|${outer} rgb(28, 28, 31)`;
 });
 
+test('The toast closes by itself with and without errors left', async () => {
+  const outcomes = [];
+  for (const [path, title] of [
+    ['details.html', /^1 error left/],
+    ['forms.html', /^Form filled/],
+  ]) {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      const original = window.setTimeout;
+      window.setTimeout = (run, delay, ...rest) => original(run, delay === 15000 ? 1000 : delay, ...rest);
+    });
+    await page.goto(`http://127.0.0.1:${address.port}/${path}`);
+    await loadExtension(page);
+    await page.waitForSelector('#smart-filler-report', { timeout: 25000 });
+    const text = await reportText(page);
+    await page.waitForSelector('#smart-filler-report', { state: 'detached', timeout: 5000 });
+    outcomes.push(title.test(text));
+    await page.close();
+  }
+  return outcomes.every(Boolean);
+});
+
 await runQueue(4);
 await browser.close();
 await new Promise((resolveClose) => server.close(resolveClose));

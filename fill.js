@@ -1184,7 +1184,7 @@
     };
     toast.showResult({ ...stats, errors, onJump: jumpTo, onUndo: changes.size ? onUndo : null });
     (modal?.matches(':modal') ? modal : document.body).append(toast.host);
-    if (!errors.length) closeLater();
+    closeLater();
   };
 
   try {
