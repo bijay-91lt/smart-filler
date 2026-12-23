@@ -1170,62 +1170,21 @@
     el.focus({ preventScroll: true });
   };
 
-  const report = (left) => {
+  const report = (errors) => {
     document.getElementById(REPORT_ID)?.remove();
-    const box = document.createElement('div');
-    box.id = REPORT_ID;
-    box.style.cssText =
-      'position:fixed;right:16px;bottom:16px;z-index:2147483647;pointer-events:auto;max-width:360px;padding:10px 12px;border-radius:8px;background:#121212;color:#fff;font:12px/16px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer';
-    const line = (text) => {
-      const node = document.createElement('div');
-      node.textContent = text;
-      return node;
-    };
-    const button = (text, css, onClick) => {
-      const node = document.createElement('button');
-      node.type = 'button';
-      node.textContent = text;
-      node.style.cssText = `all:unset;display:block;cursor:pointer;margin-top:6px;${css}`;
-      node.addEventListener('click', (event) => {
-        event.stopPropagation();
-        onClick();
-      });
-      return node;
-    };
-    const head = line(`Smart Filler: filled ${stats.filled}, fixed ${stats.fixed} error${stats.fixed === 1 ? '' : 's'}.`);
-    head.style.fontWeight = '600';
-    box.append(head);
-    if (left.length) {
-      const note = line('Still showing:');
-      note.style.marginTop = '6px';
-      const list = document.createElement('div');
-      list.style.cssText = 'max-height:240px;overflow-y:auto';
-      for (const { text, el } of left) list.append(button(`• ${text}`, 'color:#ff9b9b', () => jumpTo(el)));
-      box.append(note, list);
-    }
+    const toast = SF.createToast(REPORT_ID);
     let timer;
     const closeLater = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => box.remove(), 15000);
+      timer = setTimeout(toast.close, 15000);
     };
-    if (changes.size) {
-      box.append(
-        button('Undo', 'font-weight:600;text-decoration:underline', () => {
-          const missed = undo();
-          box.replaceChildren(line('Smart Filler: previous values restored.'));
-          if (missed) box.append(line(`${missed} dropdown, date, radio or editor change${missed === 1 ? '' : 's'} could not be undone.`));
-          closeLater();
-        }),
-      );
-    }
-    box.addEventListener('click', () => box.remove());
-    box.addEventListener('pointerdown', (event) => event.stopPropagation());
-    box.addEventListener('mousedown', (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-    });
-    (modal?.matches(':modal') ? modal : document.body).append(box);
-    if (!left.length) closeLater();
+    const onUndo = () => {
+      toast.showUndone(undo());
+      closeLater();
+    };
+    toast.showResult({ ...stats, errors, onJump: jumpTo, onUndo: changes.size ? onUndo : null });
+    (modal?.matches(':modal') ? modal : document.body).append(toast.host);
+    if (!errors.length) closeLater();
   };
 
   try {

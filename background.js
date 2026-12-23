@@ -29,7 +29,7 @@ const runSmartFiller = async (tab) => {
     'errors.js',
   ];
   if (settings.voipProfile) files.push('profiles.js');
-  files.push('fill.js');
+  files.push('toast.js', 'fill.js');
   await chrome.scripting.executeScript({
     target,
     func: (identity) => {

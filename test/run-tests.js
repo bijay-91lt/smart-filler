@@ -41,10 +41,14 @@ const loadExtension = async (target, withProfile = false) => {
     'phone.js',
     'errors.js',
     ...(withProfile ? ['profiles.js'] : []),
+    'toast.js',
     'fill.js',
   ];
   for (const file of files) await target.addScriptTag({ path: resolve(project, file) });
 };
+
+const reportText = (page) =>
+  page.evaluate(() => document.getElementById('smart-filler-report').shadowRoot.textContent);
 
 const openPage = async (path, settings = {}, withProfile = false, identity = undefined) => {
   const page = await browser.newPage();
@@ -451,7 +455,7 @@ test('Undo restores the previous values', async () => {
     document.getElementById('optional').checked,
     document.getElementById('switch').getAttribute('aria-checked'),
   ]);
-  const message = await page.locator('#smart-filler-report').textContent();
+  const message = await reportText(page);
   await page.close();
   return (
     filled.every(Boolean) &&
@@ -495,7 +499,7 @@ test('A supplied person is used for the fill', async () => {
 const pickerResults = async (settings) => {
   const page = await openPage('dates.html', settings);
   const pickers = await page.evaluate(() => window.pickers.map(({ name, state }) => ({ name, ...state, text: state.read() })));
-  const report = await page.locator('#smart-filler-report').textContent();
+  const report = await reportText(page);
   await page.close();
   return { pickers, report };
 };
@@ -525,6 +529,44 @@ test('Text fields with a date format get a date in that format', async () => {
   return (
     /^\d{2}\/\d{2}\/\d{4}$/.test(single) && /^\d{2}\/\d{2}\/\d{2} - \d{2}\/\d{2}\/\d{2}$/.test(range) && /^\d{4}-\d{2}-\d{2}$/.test(numeric)
   );
+});
+
+test('The toast shows separate counts and closes with its button', async () => {
+  const page = await openPage('forms.html');
+  const text = await reportText(page);
+  await page.locator('#smart-filler-report').getByRole('button', { name: 'Close' }).click();
+  const open = await page.locator('#smart-filler-report').count();
+  await page.close();
+  return /Form filled.*[1-9]\d* filled0 fixed/.test(text) && open === 0;
+});
+
+test('The toast counts the errors that are left', async () => {
+  const page = await openPage('details.html');
+  const text = await reportText(page);
+  await page.close();
+  return /^1 error left/.test(text);
+});
+
+test('The toast follows the system theme and ignores page styles', async () => {
+  const backgrounds = [];
+  for (const colorScheme of ['light', 'dark']) {
+    const page = await browser.newPage({ colorScheme });
+    await page.goto(`http://127.0.0.1:${address.port}/forms.html`);
+    await page.addStyleTag({ content: 'div, button { position: static !important; background: red !important; padding: 40px !important; }' });
+    await loadExtension(page);
+    await page.waitForSelector('#smart-filler-report', { timeout: 25000 });
+    backgrounds.push(
+      await page.evaluate(() => {
+        const host = document.getElementById('smart-filler-report');
+        const outer = getComputedStyle(host);
+        const inner = getComputedStyle(host.shadowRoot.querySelector('.toast'));
+        return [outer.position, outer.backgroundColor, outer.padding, inner.backgroundColor].join(' ');
+      }),
+    );
+    await page.close();
+  }
+  const outer = 'fixed rgba(0, 0, 0, 0) 0px';
+  return backgrounds.join('|') === `${outer} rgb(255, 255, 255)|${outer} rgb(28, 28, 31)`;
 });
 
 await runQueue(4);
