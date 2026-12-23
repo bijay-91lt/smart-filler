@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Smart Filler Phone Test</title>
+    <script src="/vendor/libphonenumber-max.js"></script>
+  </head>
+  <body>
+    <main>
+      <div>
+        <label for="empty-in">Phone Number</label>
+        <div>
+          <button type="button" role="combobox" aria-label="Phone Number country code"><span></span><span>+91</span></button>
+          <input id="empty-in" type="tel" data-expected="IN">
+        </div>
+      </div>
+      <div>
+        <label for="wrong-ae">Phone Number</label>
+        <div>
+          <button type="button" role="combobox" aria-label="Phone Number country code"><span>+971</span></button>
+          <input id="wrong-ae" type="tel" value="9812345678" aria-invalid="true" aria-describedby="wrong-ae-error" data-expected="AE">
+        </div>
+        <p id="wrong-ae-error" role="alert">Please enter a valid phone number for the selected country.</p>
+      </div>
+      <div>
+        <label for="digits-sg">Phone Number</label>
+        <div>
+          <button type="button" role="combobox" aria-label="Phone Number country code"><span>+65</span></button>
+          <input id="digits-sg" type="tel" value="12" aria-invalid="true" aria-describedby="digits-sg-error" data-expected="SG">
+        </div>
+        <p id="digits-sg-error" role="alert">Enter 6 to 15 digits.</p>
+      </div>
+      <div>
+        <label for="select-gb">Mobile</label>
+        <select aria-label="Country"><option value="NP">Nepal</option><option value="GB" selected>United Kingdom</option></select>
+        <input id="select-gb" name="mobile" data-expected="GB">
+      </div>
+      <div>
+        <label for="select-ca">Mobile</label>
+        <select aria-label="Code"><option value="1">United States (+1)</option><option value="2" selected>Canada (+1)</option></select>
+        <input id="select-ca" name="mobile" data-expected="CA">
+      </div>
+      <div>
+        <label for="prefix-au">Phone</label>
+        <div><span>+61</span><input id="prefix-au" type="tel" data-expected="AU"></div>
+      </div>
+      <div>
+        <label for="titled-de">Phone</label>
+        <div><div role="button" title="Germany: + 49"></div><input id="titled-de" type="tel" data-expected="DE"></div>
+      </div>
+      <div>
+        <label for="kept">Phone</label>
+        <div><span>+977</span><input id="kept" type="tel" value="9812345678"></div>
+      </div>
+      <div>
+        <label for="card">Card number</label>
+        <div><span>+977</span><input id="card" type="tel"></div>
+      </div>
+      <div>
+        <label for="email">Email</label>
+        <div><span>+977</span><input id="email" type="email"></div>
+      </div>
+      <div>
+        <label for="linked">Phone Number</label>
+        <div>
+          <button id="linked-code" type="button" role="combobox" aria-label="Phone Number country code">+977</button>
+          <input id="linked" type="tel" aria-describedby="linked-error">
+        </div>
+        <p id="linked-error" role="alert"></p>
+      </div>
+      <div>
+        <label for="address-country">Country</label>
+        <select id="address-country"><option value="">Select country</option><option value="AE">United Arab Emirates</option></select>
+      </div>
+    </main>
+    <script>
+      const linked = document.getElementById('linked');
+      const linkedCode = document.getElementById('linked-code');
+      const linkedError = document.getElementById('linked-error');
+      let linkedCountry = 'NP';
+      const recheck = () => {
+        const valid = !linked.value || window.libphonenumber.isValidPhoneNumber(linked.value, linkedCountry);
+        linkedError.textContent = valid ? '' : 'Please enter a valid phone number for the selected country.';
+        linked.toggleAttribute('aria-invalid', false);
+        if (!valid) linked.setAttribute('aria-invalid', 'true');
+      };
+      linked.addEventListener('input', recheck);
+      document.getElementById('address-country').addEventListener('change', (event) => {
+        linkedCountry = event.target.value;
+        linkedCode.textContent = '+971';
+        recheck();
+      });
+    </script>
+  </body>
+</html>

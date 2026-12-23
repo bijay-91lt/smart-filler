@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Smart Filler Forms Test</title>
+  </head>
+  <body>
+    <main>
+      <form id="first-form">
+        <label for="plain-name">Name</label>
+        <input id="plain-name" name="name">
+        <label for="plain-email">Email</label>
+        <input id="plain-email" name="email" type="email">
+        <label for="plain-tel">Phone</label>
+        <input id="plain-tel" name="phone" type="tel">
+        <label for="native-select">Country</label>
+        <select id="native-select" name="country">
+          <option value="">Choose a country</option>
+          <option value="NP">Nepal</option>
+          <option value="US">United States</option>
+        </select>
+        <button id="radix-combobox" type="button" role="combobox" aria-expanded="false" aria-controls="radix-options" data-placeholder>Select a region</button>
+        <div id="radix-options" role="listbox" hidden>
+          <div role="option">North</div>
+          <div role="option">South</div>
+        </div>
+        <label for="input-combobox">Choose a service</label>
+        <input id="input-combobox" role="combobox" aria-expanded="false" aria-controls="input-options" autocomplete="off">
+        <div id="input-options" role="listbox" hidden>
+          <div role="option">Alpha Service</div>
+          <div role="option">Beta Service</div>
+        </div>
+        <input id="otp" aria-label="Code" autocomplete="one-time-code" maxlength="6">
+        <input id="card-number" aria-label="Card number" autocomplete="cc-number">
+        <input id="card-expiry" aria-label="Expiry" autocomplete="cc-exp">
+        <input id="locale-phone" aria-label="Phone" autocomplete="tel">
+        <input id="locale-postal" aria-label="Postal code" autocomplete="postal-code">
+        <input id="broker" aria-label="Kafka broker">
+        <input id="did" aria-label="DID">
+        <input id="extension" aria-label="Extension">
+        <input id="sip-port" aria-label="SIP port" type="number">
+        <input id="commission" aria-label="Commission" type="number">
+        <input id="payout" aria-label="Payout" type="number">
+        <input id="credit-limit" aria-label="Credit limit" type="number">
+      </form>
+      <form id="second-form">
+        <label for="second-name">Second form name</label>
+        <input id="second-name" name="secondName">
+      </form>
+      <div id="shadow-host"></div>
+      <iframe id="same-origin-frame" srcdoc="<!doctype html><html><body><form><label for='frame-name'>Frame name</label><input id='frame-name' name='frameName'></form></body></html>"></iframe>
+    </main>
+    <script>
+      const host = document.getElementById('shadow-host');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<label for="shadow-name">Shadow name</label><input id="shadow-name" name="shadowName">';
+      const radix = document.getElementById('radix-combobox');
+      const radixOptions = document.getElementById('radix-options');
+      radix.addEventListener('click', () => {
+        radix.setAttribute('aria-expanded', 'true');
+        radixOptions.hidden = false;
+      });
+      for (const option of radixOptions.querySelectorAll('[role="option"]')) {
+        option.addEventListener('click', () => {
+          radix.textContent = option.textContent;
+          radix.removeAttribute('data-placeholder');
+          radix.setAttribute('aria-expanded', 'false');
+          radixOptions.hidden = true;
+        });
+      }
+      const combo = document.getElementById('input-combobox');
+      const comboOptions = document.getElementById('input-options');
+      const openCombo = () => {
+        combo.setAttribute('aria-expanded', 'true');
+        comboOptions.hidden = false;
+      };
+      combo.addEventListener('click', openCombo);
+      combo.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown') openCombo();
+      });
+      for (const option of comboOptions.querySelectorAll('[role="option"]')) {
+        option.addEventListener('click', () => {
+          combo.value = option.textContent;
+          combo.setAttribute('aria-expanded', 'false');
+          comboOptions.hidden = true;
+        });
+      }
+    </script>
+  </body>
+</html>

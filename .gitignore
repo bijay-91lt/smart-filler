@@ -1,0 +1,3 @@
+node_modules/
+test/editor.bundle.js
+test/package-lock.json

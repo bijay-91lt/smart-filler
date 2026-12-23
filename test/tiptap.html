@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Smart Filler Tiptap Test</title>
+    <style>
+      body { font: 16px/1.5 sans-serif; margin: 32px; }
+      .toolbar { display: flex; gap: 8px; margin: 12px 0; }
+      #editor { border: 1px solid #888; min-height: 160px; padding: 12px; }
+      #counter { margin-top: 8px; }
+      .info { margin-top: 12px; padding: 12px; background: #eef5ff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h2>Terms &amp; Conditions</h2>
+      <div class="toolbar" aria-label="Editor toolbar">
+        <button type="button">Paragraph</button>
+        <button type="button">Bold</button>
+        <button type="button">Italic</button>
+        <button type="button">Underline</button>
+        <button type="button">Strike</button>
+        <button type="button">Lists</button>
+        <button type="button">Link</button>
+        <button type="button">Quote</button>
+      </div>
+      <div id="editor"></div>
+      <div id="counter">0 / 5000</div>
+      <div class="info">This editor is used for local form testing.</div>
+    </main>
+    <script src="/editor.bundle.js"></script>
+  </body>
+</html>
