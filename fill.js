@@ -1174,17 +1174,17 @@
     document.getElementById(REPORT_ID)?.remove();
     const toast = SF.createToast(REPORT_ID);
     let timer;
-    const closeLater = () => {
+    const closeAfter = (ms) => {
       clearTimeout(timer);
-      timer = setTimeout(toast.close, 15000);
+      timer = setTimeout(toast.close, ms);
     };
     const onUndo = () => {
       toast.showUndone(undo());
-      closeLater();
+      closeAfter(4000);
     };
     toast.showResult({ ...stats, errors, onJump: jumpTo, onUndo: changes.size ? onUndo : null });
     (modal?.matches(':modal') ? modal : document.body).append(toast.host);
-    closeLater();
+    closeAfter(errors.length ? 15000 : 4000);
   };
 
   try {

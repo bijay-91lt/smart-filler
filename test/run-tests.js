@@ -569,23 +569,29 @@ test('The toast follows the system theme and ignores page styles', async () => {
   return backgrounds.join('|') === `${outer} rgb(255, 255, 255)|${outer} rgb(28, 28, 31)`;
 });
 
-test('The toast closes by itself with and without errors left', async () => {
+test('The toast closes after 15 seconds with errors and 4 seconds without', async () => {
   const outcomes = [];
-  for (const [path, title] of [
-    ['details.html', /^1 error left/],
-    ['forms.html', /^Form filled/],
+  for (const [path, title, expected] of [
+    ['details.html', /^1 error left/, 15000],
+    ['forms.html', /^Form filled/, 4000],
   ]) {
     const page = await browser.newPage();
     await page.addInitScript(() => {
       const original = window.setTimeout;
-      window.setTimeout = (run, delay, ...rest) => original(run, delay === 15000 ? 1000 : delay, ...rest);
+      window.closeDelays = [];
+      window.setTimeout = (run, delay, ...rest) => {
+        if (delay < 4000) return original(run, delay, ...rest);
+        window.closeDelays.push(delay);
+        return original(run, 1000, ...rest);
+      };
     });
     await page.goto(`http://127.0.0.1:${address.port}/${path}`);
     await loadExtension(page);
     await page.waitForSelector('#smart-filler-report', { timeout: 25000 });
     const text = await reportText(page);
     await page.waitForSelector('#smart-filler-report', { state: 'detached', timeout: 5000 });
-    outcomes.push(title.test(text));
+    const delays = await page.evaluate(() => window.closeDelays);
+    outcomes.push(title.test(text) && delays.join() === String(expected));
     await page.close();
   }
   return outcomes.every(Boolean);
