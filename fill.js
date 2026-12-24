@@ -396,7 +396,18 @@
   const needsWork = (el) =>
     !String(el.value ?? '').trim() || hasError(el) || Boolean(el.validity && !el.validity.valid);
 
+  const isSearchBox = (el) =>
+    el.tagName === 'INPUT' &&
+    el.type === 'text' &&
+    el.getAttribute('role') !== 'combobox' &&
+    !el.required &&
+    el.getAttribute('aria-required') !== 'true' &&
+    !hasError(el) &&
+    (el.getAttribute('role') === 'searchbox' || /\bsearch\b/.test(describe(el)));
+
   const fillText = (el) => {
+    if (isSearchBox(el)) return false;
+    if (el.getAttribute('role') === 'combobox' && comboboxSettled(el)) return false;
     if (!el.value && SF.isDateRangeFormat(el.placeholder)) return false;
     const wrongPhone = wrongForCountry(el);
     const repeated = passwordToRepeat(el, describe(el));
@@ -658,32 +669,78 @@
     return true;
   };
 
+  const pickedComboboxes = new Set();
+  const comboboxAttempts = new Set();
+
+  const hasChosenValue = (el) => {
+    let node = composedParent(el);
+    for (let depth = 0; node && depth < 5; depth += 1, node = composedParent(node)) {
+      if (queryAll(node, 'input:not([type="hidden"])').length > 1) return false;
+      const chosen = queryAll(node, '[class]').some((item) =>
+        Array.from(item.classList).some((token) => /(?:^|[-_])(?:singleValue|multiValue|single-value|multi-value)$/.test(token)),
+      );
+      if (chosen) return true;
+    }
+    return false;
+  };
+
+  const comboboxSettled = (el) => !hasError(el) && (pickedComboboxes.has(el) || hasChosenValue(el));
+
+  const listedOptions = async (el, ms) => {
+    const started = Date.now();
+    while (Date.now() - started < ms) {
+      const list = document.getElementById(el.getAttribute('aria-controls')) || el.ownerDocument;
+      const options = queryAll(list, '[role="option"]').filter(
+        (option) =>
+          option.getClientRects().length &&
+          option.getAttribute('aria-disabled') !== 'true' &&
+          !/^(?:create|add)\s+["“']/i.test(option.textContent.trim()),
+      );
+      if (options.length) return options;
+      await wait(25);
+    }
+    return [];
+  };
+
+  const typeInto = (el, text) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
   const inputCombobox = async (el) => {
-    if (!needsWork(el)) return false;
+    if (comboboxSettled(el) || !needsWork(el)) return false;
     const fixing = hasError(el);
     const before = el.value;
     el.focus();
     el.click();
     press(el, 'ArrowDown');
-    const started = Date.now();
-    let options = [];
-    const listbox = el.getAttribute('aria-controls') ? el.ownerDocument.getElementById(el.getAttribute('aria-controls')) : el.ownerDocument;
-    while (Date.now() - started < 600) {
-      options = queryAll(listbox, '[role="option"]')
-        .filter((option) => option.getClientRects().length && option.getAttribute('aria-disabled') !== 'true');
-      if (options.length) break;
-      await wait(25);
+    let options = await listedOptions(el, 600);
+    let typed = null;
+    if (!options.length && !before && !comboboxAttempts.has(el)) {
+      for (const letter of ['a', 'e', 'i', 'o', 's']) {
+        typed = letter;
+        typeInto(el, letter);
+        options = await listedOptions(el, 400);
+        if (options.length) break;
+      }
     }
+    comboboxAttempts.add(el);
     if (!options.length) {
+      if (typed) typeInto(el, before);
       press(el, 'Escape');
       return false;
     }
     const option = chooseItem(options, el);
-    lasting += 1;
     option.click();
     await wait(150);
-    const selected = el.value !== before || option.getAttribute('aria-selected') === 'true';
-    if (!selected) return false;
+    const selected =
+      hasChosenValue(el) || option.getAttribute('aria-selected') === 'true' || (el.value !== before && el.value !== typed);
+    if (!selected) {
+      if (typed) typeInto(el, before);
+      return false;
+    }
+    lasting += 1;
+    pickedComboboxes.add(el);
     if (fixing) stats.fixed += 1;
     else stats.filled += 1;
     return true;
@@ -895,9 +952,10 @@
     dateAttempts.set(trigger, attempts + 1);
     const isInput = trigger.tagName === 'INPUT';
     const hint = describe(trigger);
+    const original = trigger.value;
     const filled = () =>
       isInput
-        ? Boolean(trigger.value)
+        ? Boolean(trigger.value) && trigger.value !== original
         : !trigger.isConnected || !Array.from(queryAll(trigger, '*')).concat(trigger).some((el) => SF.isDateFormat(el.textContent));
     const finish = () => {
       const stale = couldNotFill.findIndex((item) => item.el === trigger);
@@ -978,6 +1036,33 @@
     await wait(120);
     couldNotFill.push({ text: `Could not fill: ${hint || format}`, el: trigger });
     return false;
+  };
+
+  const defaultDateAttempts = new Set();
+
+  const replaceDefaultDate = async (el) => {
+    if (el.disabled || inReport(el) || !el.getClientRects().length || defaultDateAttempts.has(el)) return false;
+    if (composedClosest(el, '[aria-hidden="true"], [inert]')) return false;
+    const next = SF.replaceTodaysDate(el.value, SF.dateFor(describe(el)));
+    if (!next) return false;
+    defaultDateAttempts.add(el);
+    const before = el.value;
+    if (!el.readOnly) {
+      setValue(el, next);
+      await wait(120);
+      if (calendarMonths().some((month) => isFloating(month[0].el))) {
+        press(el, 'Escape');
+        await wait(80);
+      }
+      if (el.value !== before && !hasError(el)) {
+        stats.filled += 1;
+        return true;
+      }
+      writeValue(el, before);
+      changes.delete(el);
+      await wait(80);
+    }
+    return calendarField(el, 'dd/mm/yyyy');
   };
 
   const popoverField = async (trigger) => {
@@ -1127,6 +1212,9 @@
     for (const el of richEditors(scope)) if (await fillRichEditor(el)) changed += 1;
     for (const trigger of queryAll(scope, 'button[role="combobox"]')) {
       if (usable(trigger) && (await radixSelect(trigger))) changed += 1;
+    }
+    for (const el of queryAll(scope, 'input[type="text"], input:not([type])')) {
+      if (await replaceDefaultDate(el)) changed += 1;
     }
     for (const [trigger, format] of dateTriggers()) {
       if (await calendarField(trigger, format)) changed += 1;

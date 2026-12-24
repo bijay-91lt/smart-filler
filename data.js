@@ -106,6 +106,43 @@
     });
   };
 
+  const DEFAULT_DATE_FORMATS = [
+    'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'YYYY/MM/DD', 'DD-MM-YYYY', 'MM-DD-YYYY', 'DD.MM.YYYY',
+    'M/D/YYYY', 'D/M/YYYY', 'DD/MM/YY', 'MM/DD/YY', 'DD MMM YYYY', 'D MMM YYYY', 'MMM DD, YYYY', 'MMM D, YYYY',
+    'DD MMMM YYYY', 'D MMMM YYYY', 'MMMM DD, YYYY', 'MMMM D, YYYY',
+  ];
+  const TIME_SUFFIX = /^(?:[ ,T]+\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m)?)?$/i;
+
+  const writeDate = (isoDate, format) => {
+    const [year, month, day] = isoDate.split('-');
+    const monthName = (style) =>
+      new Date(`${year}-${month}-01T00:00:00Z`).toLocaleString('en', { month: style, timeZone: 'UTC' });
+    const parts = {
+      YYYY: year,
+      YY: year.slice(-2),
+      MMMM: monthName('long'),
+      MMM: monthName('short'),
+      MM: month,
+      M: String(Number(month)),
+      DD: day,
+      D: String(Number(day)),
+    };
+    return format.replace(/YYYY|YY|MMMM|MMM|MM|M|DD|D/g, (part) => parts[part]);
+  };
+
+  SF.replaceTodaysDate = (text, isoDate) => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const value = text.trim();
+    for (const format of DEFAULT_DATE_FORMATS) {
+      const written = writeDate(today, format);
+      const rest = value.slice(written.length);
+      if (value.startsWith(written) && TIME_SUFFIX.test(rest)) return writeDate(isoDate, format) + rest;
+    }
+    return null;
+  };
+
   SF.weekOf = (isoDate) => {
     const day = new Date(`${isoDate}T00:00:00Z`);
     day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7));

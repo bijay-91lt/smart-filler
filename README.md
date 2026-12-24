@@ -4,7 +4,7 @@ Chrome extension that fills forms with type-aware fake data and fixes the values
 
 ## Install
 
-1. Download `smart-filler-1.4.4.zip` from this repository and unzip it into a folder you will keep.
+1. Download `smart-filler-1.4.5.zip` from this repository and unzip it into a folder you will keep.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open a page with a form and press `Alt+Shift+F`, or click the extension icon.
@@ -27,7 +27,7 @@ After each fill, a report shows what was filled and which errors remain. Click a
 
 ## Dates
 
-Empty fields that show a date format, such as `YYYY-MM-DD` or `dd/mm/yy - dd/mm/yy`, are filled. If the field opens a calendar, Smart Filler picks one day or a start and end day, then clicks the confirm button. A picker it cannot complete is closed and listed in the report.
+Empty fields that show a date format, such as `YYYY-MM-DD` or `dd/mm/yy - dd/mm/yy`, are filled. If the field opens a calendar, Smart Filler picks one day or a start and end day, then clicks the confirm button. A picker it cannot complete is closed and listed in the report. A text date field that shows today's date is treated as a default and gets a new date. Any other date is kept.
 
 ## Phone numbers
 
@@ -49,4 +49,4 @@ npm test
 
 To release, raise `version` in `manifest.json`, run `./pack.sh`, remove the previous ZIP and update the file name in the install steps.
 
-GitHub Actions runs the tests on every push to `main` and on pull requests. Pushing a tag that matches the version, such as `v1.4.4`, also publishes a GitHub release with the ZIP attached.
+GitHub Actions runs the tests on every push to `main` and on pull requests. Pushing a tag that matches the version, such as `v1.4.5`, also publishes a GitHub release with the ZIP attached.

@@ -1,3 +1,4 @@
 node_modules/
-test/editor.bundle.js
+test/*.bundle.js
+test/*.bundle.css
 test/package-lock.json

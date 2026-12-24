@@ -630,6 +630,89 @@ test('The options page shows saved settings and saves changes', async () => {
   );
 });
 
+const openWidgets = async () => {
+  const page = await openPage('widgets.html');
+  const state = await page.evaluate(() => ({
+    picked: window.picked,
+    picks: window.picks,
+    values: Object.fromEntries(['start', 'birth', 'moment', 'readonly', 'kept'].map((id) => [id, document.getElementById(id).value])),
+    openCalendars: document.querySelectorAll('.react-datepicker').length,
+  }));
+  return { page, state };
+};
+
+test('React Select fields are filled once, also when options need typing', async () => {
+  const { page, state } = await openWidgets();
+  await page.close();
+  return (
+    state.picked.subjects?.length === 1 &&
+    state.picks.subjects === 1 &&
+    Boolean(state.picked.state?.value) &&
+    state.picks.state === 1
+  );
+});
+
+test('React Select fields that already have a choice are kept', async () => {
+  const { page, state } = await openWidgets();
+  await page.close();
+  return !('chosen' in state.picked) && !('chosen-many' in state.picked);
+});
+
+test('Date pickers that show today by default get another date', async () => {
+  const { page, state } = await openWidgets();
+  await page.close();
+  const { start, birth, moment, readonly, kept } = state.values;
+  const now = new Date();
+  const isToday = (text) => new Date(text).toDateString() === now.toDateString();
+  const age = now.getFullYear() - new Date(birth).getFullYear();
+  const problems = [
+    !/^\d{2}\/\d{2}\/\d{4}$/.test(start) || isToday(start) ? `start ${start}` : '',
+    !/^\d{2} [A-Z][a-z]{2} \d{4}$/.test(birth) || age < 18 ? `birth ${birth}` : '',
+    !/^[A-Z][a-z]+ \d{1,2}, \d{4} \d{1,2}:\d{2} [AP]M$/.test(moment) || isToday(moment) ? `moment ${moment}` : '',
+    isToday(readonly) ? `readonly ${readonly}` : '',
+    kept !== '05/17/2020' || 'kept' in state.picked ? `kept ${kept}` : '',
+    ['start', 'birth', 'moment', 'readonly'].every((name) => name in state.picked) ? '' : 'picker state not updated',
+    state.openCalendars ? 'calendar left open' : '',
+  ].filter(Boolean);
+  if (problems.length) throw new Error(problems.join('; '));
+  return true;
+});
+
+test('Undo restores a default date', async () => {
+  const { page, state } = await openWidgets();
+  await page.locator('#smart-filler-report button', { hasText: 'Undo' }).click();
+  const [start] = await valuesOf(page, ['start']);
+  await page.close();
+  return start !== state.values.start && new Date(start).toDateString() === new Date().toDateString();
+});
+
+test('Default dates are recognised in common formats only when they are today', async () => {
+  const page = await openPage('forms.html');
+  const results = await page.evaluate(() => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const [y, m, d] = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())];
+    const replace = window.SmartFiller.replaceTodaysDate;
+    return [
+      replace(`${y}-${m}-${d}`, '2030-02-28'),
+      replace(`${y}-${m}-${d}T10:30`, '2030-02-28'),
+      replace(`${d}.${m}.${y}`, '2030-02-28'),
+      replace(`${y - 1}-${m}-${d}`, '2030-02-28'),
+      replace(`${y}-${m}-${d} report`, '2030-02-28'),
+      replace('', '2030-02-28'),
+    ];
+  });
+  await page.close();
+  return results.join('|') === '2030-02-28|2030-02-28T10:30|28.02.2030|||';
+});
+
+test('Search boxes stay empty unless the form requires them', async () => {
+  const page = await openPage('details.html');
+  const [search, required] = await valuesOf(page, ['searchBox', 'required-search']);
+  await page.close();
+  return search === '' && Boolean(required);
+});
+
 await runQueue(4);
 await browser.close();
 await new Promise((resolveClose) => server.close(resolveClose));

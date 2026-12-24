@@ -3,13 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild editor.js --bundle --format=iife --outfile=editor.bundle.js",
+    "build": "esbuild editor.js widgets.js --bundle --format=iife --outdir=. --entry-names=[name].bundle --define:process.env.NODE_ENV=\\\"production\\\"",
     "test": "npm run build && node run-tests.js"
   },
   "dependencies": {
     "@tiptap/core": "^3.0.0",
     "@tiptap/extension-character-count": "^3.0.0",
-    "@tiptap/starter-kit": "^3.0.0"
+    "@tiptap/starter-kit": "^3.0.0",
+    "react": "^19.0.0",
+    "react-datepicker": "^8.0.0",
+    "react-dom": "^19.0.0",
+    "react-select": "^5.10.0"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
