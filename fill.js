@@ -145,13 +145,23 @@
     return r >= 170 && g <= 110 && b <= 110;
   };
 
+  const hasBackground = (node) => !/^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(node).backgroundColor);
+
+  const isTableChip = (node) => {
+    const cell = composedClosest(node, 'td, th, [role="cell"], [role="gridcell"]');
+    if (!cell || cell === node) return false;
+    const parent = composedParent(node);
+    const wrapped = parent !== cell && parent.textContent.trim() === node.textContent.trim() && !visibleControls(parent).length;
+    return hasBackground(node) || (wrapped && hasBackground(parent));
+  };
+
   const looksLikeError = (node) => {
     const text = node.textContent.trim();
     return (
       text.length > 2 &&
       text !== '*' &&
       node.getClientRects().length > 0 &&
-      (isRed(node) || node.getAttribute('role') === 'alert')
+      (node.getAttribute('role') === 'alert' || (isRed(node) && !isTableChip(node)))
     );
   };
 

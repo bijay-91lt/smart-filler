@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Smart Filler Table Test</title>
+    <style>
+      [role="row"] { display: flex; gap: 16px; }
+      [role="cell"] { display: flex; }
+      .chip { display: inline-flex; padding: 0 8px; border-radius: 6px; }
+      .assigned { color: rgb(220, 38, 38); background: rgba(220, 38, 38, 0.15); }
+      .available { color: rgb(22, 101, 52); background: rgba(22, 101, 52, 0.15); }
+      .invalid { color: rgb(220, 38, 38); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div role="table" aria-label="Countries">
+        <div role="row">
+          <span role="cell"><button type="button" role="checkbox" aria-checked="false" aria-label="Select Yemen"></button></span>
+          <span role="cell">Yemen</span>
+          <span role="cell"><span class="chip available">Available</span></span>
+        </div>
+        <div role="row">
+          <span role="cell"><button type="button" role="checkbox" aria-checked="false" aria-label="Select Zambia" disabled></button></span>
+          <span role="cell">Zambia</span>
+          <span role="cell"><span class="chip assigned">Assigned</span></span>
+        </div>
+        <div role="row">
+          <span role="cell"><input id="blocked" type="checkbox" aria-label="Select Zimbabwe"></span>
+          <span role="cell">Zimbabwe</span>
+          <span role="cell"><span class="chip assigned"><span>Blocked</span></span></span>
+        </div>
+      </div>
+      <table>
+        <tbody>
+          <tr>
+            <td><input aria-label="Rate" value="abc"><p class="invalid">Rate is not accepted</p></td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  </body>
+</html>

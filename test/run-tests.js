@@ -547,6 +547,15 @@ test('The toast counts the errors that are left', async () => {
   return /^1 error left/.test(text);
 });
 
+test('Red status chips in a table are not errors', async () => {
+  const page = await openPage('table.html', { checkboxes: 'required' });
+  const text = await reportText(page);
+  const checked = await page.evaluate(() => document.getElementById('blocked').checked);
+  await page.close();
+  if (/Assigned|Blocked/.test(text) || checked) throw new Error(`${text} checked: ${checked}`);
+  return /^1 error left/.test(text) && /Rate is not accepted/.test(text);
+});
+
 test('The toast follows the system theme and ignores page styles', async () => {
   const backgrounds = [];
   for (const colorScheme of ['light', 'dark']) {
