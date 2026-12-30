@@ -1,6 +1,6 @@
 importScripts('locales.js', 'data.js');
 
-const DEFAULTS = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'all', keepPerson: false };
+const DEFAULTS = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'random', keepPerson: false };
 const personKey = (tabId) => `person-${tabId}`;
 
 const personFor = async (tabId, settings) => {

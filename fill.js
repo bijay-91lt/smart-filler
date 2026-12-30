@@ -3,7 +3,7 @@
   if (!SF || SF.running) return;
   SF.running = true;
 
-  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'all', keepPerson: false };
+  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'random', keepPerson: false };
   let settings = { ...defaults, ...(SF.settings || {}) };
   if (globalThis.chrome?.storage?.sync) {
     try {
@@ -1104,8 +1104,18 @@
 
   const tickBoxes = () => {
     if (settings.checkboxes === 'none') return 0;
-    const wanted = (el) =>
-      settings.checkboxes !== 'required' || el.required || el.getAttribute('aria-required') === 'true' || hasError(el);
+    const mustTick = (el) => el.required || el.getAttribute('aria-required') === 'true' || hasError(el);
+    const isOn = (el) =>
+      el.checked || ['true', 'mixed'].includes(el.getAttribute('aria-checked')) || el.getAttribute('data-state') === 'checked';
+    const optional =
+      settings.checkboxes === 'random'
+        ? queryAll(scope, 'input[type="checkbox"], [role="checkbox"], [role="switch"]').filter(
+            (el) => usable(el) && !isOn(el) && !mustTick(el),
+          )
+        : [];
+    const lucky = new Set(optional.filter(() => SF.rand(0, 1) === 1));
+    if (optional.length > 1 && !lucky.size) lucky.add(SF.pick(optional));
+    const wanted = (el) => settings.checkboxes === 'all' || mustTick(el) || lucky.has(el);
     let changed = 0;
     for (const el of queryAll(scope, 'input[type="checkbox"]')) {
       if (usable(el) && !el.checked && wanted(el)) {

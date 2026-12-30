@@ -407,6 +407,22 @@ test('Checkbox setting ticks all, required only or none', async () => {
   return outcomes.every(Boolean);
 });
 
+test('Random checkbox setting is the default, varies and always ticks required ones', async () => {
+  const seen = new Set();
+  for (let run = 0; run < 12; run += 1) {
+    const page = await openPage('details.html');
+    const state = await page.evaluate(() => ({
+      optional: document.getElementById('optional').checked,
+      required: document.getElementById('required').checked,
+      toggle: document.getElementById('switch').getAttribute('aria-checked') === 'true',
+    }));
+    await page.close();
+    if (!state.required || !(state.optional || state.toggle)) return false;
+    seen.add(`${state.optional},${state.toggle}`);
+  }
+  return seen.size > 1;
+});
+
 test('Country code text fields get a dial code or a country code', async () => {
   const page = await openPage('details.html');
   const values = await valuesOf(page, ['dial', 'iso']);

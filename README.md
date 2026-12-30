@@ -19,7 +19,7 @@ Right-click the extension icon and choose **Options**.
 - **Keep using the same person**: reuse one name, email and password until the tab closes or the country changes. Useful for forms with several steps.
 - **Telecom values**: realistic values for telecom fields such as DID, extension and SIP port.
 - **Always fill the whole page**: otherwise only the form that has the cursor is filled. While a modal dialog is open, only the dialog is filled.
-- **Checkboxes and switches**: turn on all, only required ones, or leave them as they are.
+- **Checkboxes and switches**: turn on some at random (the default), all, only required ones, or leave them as they are. Required ones are always turned on in random mode.
 
 ## Report
 

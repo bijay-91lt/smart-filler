@@ -1,5 +1,5 @@
 (() => {
-  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'all', keepPerson: false };
+  const defaults = { locale: 'NP', voipProfile: false, fillWholePage: false, checkboxes: 'random', keepPerson: false };
   const locale = document.getElementById('locale');
   const voipProfile = document.getElementById('voip-profile');
   const fillWholePage = document.getElementById('fill-whole-page');
